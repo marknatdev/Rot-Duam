@@ -1,0 +1,51 @@
+version: "3.9"
+
+services:
+  db:
+    image: timescale/timescaledb:2-pg16
+    environment:
+      POSTGRES_DB: rotduam
+      POSTGRES_USER: rotduam
+      POSTGRES_PASSWORD: rotduam
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rotduam"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  pipeline:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    environment:
+      ROTDUAM_DB_DSN: postgresql://rotduam:rotduam@db:5432/rotduam
+      ROTDUAM_REDIS_DSN: redis://redis:6379/0
+      ROTDUAM_LOG_LEVEL: INFO
+      ROTDUAM_GTFS_STATIC_URL: ""
+      ROTDUAM_API_HOST: "0.0.0.0"
+      ROTDUAM_API_PORT: "8080"
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
