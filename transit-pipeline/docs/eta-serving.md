@@ -29,6 +29,37 @@ existing BAR-7 fields. The envelope includes `data_status`, `source`,
 optional `confidence`, interval, `model_version`, and `fallback_reason`.
 Unknown/additive fields outside the envelope are not rewritten.
 
+## Shadow monitoring and release control
+
+`ShadowEvaluator` executes candidate inference without replacing the
+user-visible deterministic fallback result. Labels can be attached only after
+the independently observed arrival is available. Its system/quality report
+contains accuracy, interval calibration, labelled and interval coverage, label
+quality, feature drift, fallback/freshness rates, and sample counts. The same
+aggregate is suitable for a weekly report or dashboard; analytics export is
+aggregate-only and never contains vehicle IDs or coordinates.
+
+Alerts enforce separate minimum sample counts for delayed-label accuracy and
+system availability. Degradation, calibration, feature drift, freshness, and
+fallback thresholds therefore remain silent on undersized cohorts.
+
+`ReleaseController` accepts only checksum-verified, promotion-eligible
+candidates whose shadow aggregate reconciles with the offline evaluation.
+Promotion, cohort changes, and rollback atomically replace the in-process
+provider and append an actor/reason/timestamp audit record. Setting
+`CohortEligibility(enabled=False)` sends that cohort through the existing
+historical/scheduled fallback chain. The immediately previous provider remains
+available for rollback without a model-unavailable transition.
+
+## Retention
+
+The `eta_retention` scheduler job runs every
+`ROTDUAM_ETA_RETENTION_JOB_HOURS` (24 by default). Separate settings retain raw
+matched observations for 30 days, predictions for 90 days, scored labels and
+arrivals for 365 days, and quarantine rows for 30 days. Every period is
+configurable but must be at least one day. The job reports deletion counts
+only; it does not log or export row contents.
+
 ## Load profile
 
 The focused load contract runs 500 sequential, warm in-process predictions

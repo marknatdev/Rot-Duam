@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from datetime import datetime, timezone
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from .config.settings import settings
@@ -16,6 +17,7 @@ from .scrapers import (
 )
 from .storage import Database, RedisCache, GTFSImporter
 from .models import BMTARoutePayload, BMTABusStopsPayload
+from .eta.retention import RetentionPolicy, run_retention
 
 logging.basicConfig(level=getattr(logging, settings.log_level.upper(), logging.INFO))
 logger = logging.getLogger("rotduam")
@@ -166,6 +168,22 @@ async def main():
 
     scheduler = AsyncIOScheduler()
 
+    async def retain_eta_data():
+        deleted = await run_retention(
+            db.conn,
+            now=datetime.now(timezone.utc),
+            policy=RetentionPolicy(
+                raw_observations_days=settings.eta_raw_observations_retention_days,
+                predictions_days=settings.eta_predictions_retention_days,
+                labels_days=settings.eta_labels_retention_days,
+                quarantine_days=settings.eta_quarantine_retention_days,
+            ),
+        )
+        logger.info(
+            "ETA retention completed",
+            extra={"deleted_records": sum(deleted.values())},
+        )
+
     async def scrape_bts():
         await run_scraper(bts_scraper, db, cache, persist_arrival_estimates, "bts")
 
@@ -204,6 +222,14 @@ async def main():
     scheduler.add_job(scrape_mrt, "interval", seconds=settings.scrape_interval_mrt_sec, id="mrt_scrape")
     scheduler.add_job(scrape_boat, "interval", seconds=settings.scrape_interval_boat_sec, id="boat_scrape")
     scheduler.add_job(scrape_thai_smile, "interval", seconds=settings.scrape_interval_bus_sec, id="thai_smile_scrape")
+    scheduler.add_job(
+        retain_eta_data,
+        "interval",
+        hours=settings.eta_retention_job_hours,
+        id="eta_retention",
+        max_instances=1,
+        coalesce=True,
+    )
     scheduler.start()
 
     logger.info(f"Health API starting on {settings.api_host}:{settings.api_port}")

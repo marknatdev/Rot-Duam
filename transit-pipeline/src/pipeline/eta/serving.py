@@ -101,11 +101,14 @@ def load_artifact(
 class CohortEligibility:
     """Explicit opt-in gates; empty sets mean no restriction for that dimension."""
 
+    enabled: bool = True
     routes: frozenset[str] = frozenset()
     operators: frozenset[str] = frozenset()
     modes: frozenset[str] = frozenset()
 
     def reason(self, request: ETARequest) -> str | None:
+        if not self.enabled:
+            return "model_disabled"
         if request.route_id is None:
             return "unknown_route"
         if self.routes and request.route_id not in self.routes:

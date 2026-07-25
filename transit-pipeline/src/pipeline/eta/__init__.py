@@ -51,6 +51,17 @@ from .training import (
     train_evaluate_register,
     verify_registry_artifact,
 )
+from .operations import (
+    Alert,
+    AlertPolicy,
+    MonitoringSample,
+    ReleaseController,
+    ShadowEvaluator,
+    evaluate_alerts,
+    quality_report,
+    reconcile_shadow,
+)
+from .retention import RetentionPolicy, run_retention
 
 __all__ = [
     "DataStatus",
@@ -102,4 +113,14 @@ __all__ = [
     "departure_eta",
     "map_departure",
     "map_trip_plan",
+    "Alert",
+    "AlertPolicy",
+    "MonitoringSample",
+    "ReleaseController",
+    "ShadowEvaluator",
+    "evaluate_alerts",
+    "quality_report",
+    "reconcile_shadow",
+    "RetentionPolicy",
+    "run_retention",
 ]

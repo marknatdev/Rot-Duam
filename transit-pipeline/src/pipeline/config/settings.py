@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     eta_enabled_routes: str = ""
     eta_enabled_operators: str = ""
     eta_enabled_modes: str = ""
+    eta_retention_job_hours: int = 24
+    eta_raw_observations_retention_days: int = 30
+    eta_predictions_retention_days: int = 90
+    eta_labels_retention_days: int = 365
+    eta_quarantine_retention_days: int = 30
 
 
 settings = Settings()
