@@ -1,5 +1,8 @@
 # BAR-23 signed-device lab runbook
 
+For the BAR-36 native rider pilot's smaller, issue-specific evidence handoff,
+see [`bar-36/README.md`](bar-36/README.md).
+
 This package is the execution and evidence handoff for BAR-23. It never stores
 keystores, signing certificates, provisioning profiles, API keys, device tokens,
 or unredacted logs.

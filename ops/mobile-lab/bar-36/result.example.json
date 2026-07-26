@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "issue": "BAR-36",
+  "source_commit": "replace-with-40-character-git-sha",
+  "backend": {
+    "pilot_tests": "pass",
+    "command": "PYTHONPATH=src .venv/bin/pytest -q tests/test_server.py -k pilot"
+  },
+  "platforms": [
+    {
+      "platform": "android",
+      "os": "replace",
+      "device": "replace",
+      "unit_tests": "replace-with-pass-or-fail",
+      "journey_scenario": "replace-with-pass-or-fail",
+      "fallback_scenario": "replace-with-pass-or-fail",
+      "evidence": ["replace-with-safe-relative-path"]
+    },
+    {
+      "platform": "ios",
+      "os": "replace",
+      "device": "replace",
+      "unit_tests": "replace-with-pass-or-fail",
+      "journey_scenario": "replace-with-pass-or-fail",
+      "fallback_scenario": "replace-with-pass-or-fail",
+      "evidence": ["replace-with-safe-relative-path"]
+    }
+  ],
+  "notes": "Never include credentials, tokens, signing material, or device identifiers."
+}

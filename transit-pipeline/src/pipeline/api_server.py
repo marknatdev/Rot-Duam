@@ -8,6 +8,7 @@ from .config.settings import settings
 from .storage import Database, RedisCache
 from .normalizers import GTFSRealtimeBuilder
 from .models import VehiclePosition, ArrivalEstimate
+from .pilot import PLACE_BY_ID, plan_journey, search_places
 from .eta import (
     DatabaseHistoricalProvider,
     DatabaseOperatorProvider,
@@ -79,6 +80,36 @@ async def list_operators():
         """)
         rows = await cur.fetchall()
     return {"operators": [r["operator"] for r in rows]}
+
+
+@app.get("/api/v1/places")
+async def find_places(q: str = Query(min_length=2, max_length=80)):
+    """Search the credential-free Bangkok core pilot corpus."""
+
+    return {"places": search_places(q)}
+
+
+@app.get("/api/v1/plan")
+async def plan_pilot_journey(
+    origin_id: str = Query(),
+    destination_id: str = Query(),
+):
+    """Return a scheduled-only multimodal pilot journey.
+
+    Unknown places are invalid input. Known but unsupported pairs return an
+    empty journey list so clients can show an honest unavailable state.
+    """
+
+    unknown = [
+        place_id
+        for place_id in (origin_id, destination_id)
+        if place_id not in PLACE_BY_ID
+    ]
+    if unknown:
+        raise HTTPException(404, f"Unknown place: {unknown[0]}")
+    if origin_id == destination_id:
+        raise HTTPException(422, "Origin and destination must be different")
+    return plan_journey(origin_id, destination_id)
 
 
 @app.get("/api/v1/routes")

@@ -124,6 +124,62 @@ def test_stops_endpoint():
     assert data["stops"][0]["stop_id"] == "E1"
 
 
+@pytest.mark.asyncio
+async def test_pilot_place_search_supports_thai_and_english():
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        english = await client.get("/api/v1/places?q=Siam")
+        thai = await client.get("/api/v1/places?q=สยาม")
+
+    assert english.status_code == 200
+    assert thai.status_code == 200
+    assert english.json()["places"][0]["id"] == "siam"
+    assert thai.json()["places"][0]["id"] == "siam"
+
+
+@pytest.mark.asyncio
+async def test_pilot_plan_is_multimodal_and_never_claims_live_data():
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(
+            "/api/v1/plan",
+            params={"origin_id": "siam", "destination_id": "icon-siam"},
+        )
+
+    assert response.status_code == 200
+    journey = response.json()["journeys"][0]
+    assert {leg["mode"] for leg in journey["legs"]} == {"rail", "boat"}
+    assert journey["eta"]["status"] == "scheduled"
+    assert journey["eta"]["confidence"] is None
+    assert journey["freshness"]["observed_at"] is None
+    assert "live feed is unavailable" in journey["freshness"]["message_en"]
+
+
+@pytest.mark.asyncio
+async def test_pilot_plan_returns_empty_for_unsupported_known_pair():
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(
+            "/api/v1/plan",
+            params={"origin_id": "asok", "destination_id": "sanam-pao"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["journeys"] == []
+
+
+@pytest.mark.asyncio
+async def test_pilot_plan_rejects_unknown_place():
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(
+            "/api/v1/plan",
+            params={"origin_id": "missing", "destination_id": "siam"},
+        )
+
+    assert response.status_code == 404
+
+
 def test_vehicles_endpoint_db_fallback():
     mock_db, cursor = _setup_db()
     cursor.fetchall.return_value = [
