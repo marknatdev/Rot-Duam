@@ -12,7 +12,9 @@ class JourneyMapperTest {
         assertTrue(state is RouteResultState.Ready)
         val journey = (state as RouteResultState.Ready).journey
         assertEquals(28, journey.durationMinutes)
+        assertEquals(1, journey.transfers)
         assertEquals(listOf("rail", "boat"), journey.legs.map(Leg::mode))
+        assertEquals(listOf(16, 12), journey.legs.map(Leg::durationMinutes))
         assertEquals("scheduled", journey.freshness.status)
         assertTrue(journey.freshness.messageEnglish.contains("live feed is unavailable"))
     }
@@ -28,6 +30,19 @@ class JourneyMapperTest {
     @Test
     fun emptyJourneyBecomesUnavailableState() {
         assertEquals(RouteResultState.Unavailable, JourneyMapper.result("""{"journeys":[]}"""))
+    }
+
+    @Test
+    fun malformedResponseBecomesUnavailableInsteadOfCrashing() {
+        assertEquals(RouteResultState.Unavailable, JourneyMapper.result("""{"journeys":["""))
+    }
+
+    @Test
+    fun incompleteJourneyDoesNotFabricateZeroMinuteData() {
+        val incomplete = fixture(status = "scheduled")
+            .replace("\"duration_minutes\": 28,", "")
+
+        assertEquals(RouteResultState.Unavailable, JourneyMapper.result(incomplete))
     }
 
     private fun fixture(status: String) = """

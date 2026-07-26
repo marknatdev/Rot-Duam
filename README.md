@@ -92,10 +92,14 @@ different host can be configured without changing source:
 cd mobile/android
 ./gradlew installDebug -ProtduamApiBaseUrl=http://YOUR_HOST:8080
 ./gradlew testDebugUnitTest
+./gradlew assembleDebug
 ```
 
-Android permits cleartext traffic for this local pilot. A production build must
-remove that allowance and use HTTPS.
+The debug APK is written to
+`mobile/android/app/build/outputs/apk/debug/app-debug.apk`. Debug builds permit
+cleartext traffic so the emulator can reach the local pilot backend. Release
+builds reject cleartext traffic; configure an HTTPS endpoint with
+`-ProtduamApiBaseUrl=https://YOUR_HOST` when producing a release build.
 
 ## Backend tests
 
