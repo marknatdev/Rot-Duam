@@ -3,6 +3,7 @@ import hashlib
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 
 from .config.settings import settings
 from .storage import Database, RedisCache
@@ -43,6 +44,16 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Rot Duam Transit API", version="0.1.0", lifespan=lifespan)
+
+# The credential-free web pilot is commonly served by a local static server on
+# a different port. Keep CORS limited to local development origins; deployed
+# environments should put the client and API behind the same origin.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_methods=["GET"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/health")

@@ -55,6 +55,21 @@ def test_health_ok():
     assert data["status"] in ("ok", "degraded")
 
 
+@pytest.mark.asyncio
+async def test_pilot_allows_local_web_origin():
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.options(
+            "/api/v1/places?q=Siam",
+            headers={
+                "Origin": "http://localhost:4173",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:4173"
+
+
 def test_operators_endpoint():
     mock_db, cursor = _setup_db()
     cursor.fetchall.return_value = [

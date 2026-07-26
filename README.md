@@ -12,6 +12,7 @@ contract without pretending that public sources provide reliable live data.
 
 - `transit-pipeline`: FastAPI backend with bilingual `GET /api/v1/places` and
   multimodal `GET /api/v1/plan` pilot endpoints.
+- `web`: dependency-free responsive rider client for the same pilot contract.
 - `mobile/ios`: native SwiftUI app for iOS 16 and later.
 - `mobile/android`: native Kotlin/Android Views app for API 26 and later.
 - `ops/mobile-lab/bar-36`: local validation checklist and the evidence recorded
@@ -52,6 +53,31 @@ PYTHONPATH=src .venv/bin/uvicorn pipeline.api_server:app --reload --port 8080
 ```
 
 No credential or `.env` file is needed for the pilot endpoints.
+
+## Run the web rider
+
+Start the backend first, then serve the static client from a second terminal:
+
+```bash
+cd web
+npm run build
+npm run dev
+```
+
+Open `http://localhost:4173`. The client defaults to the API at
+`http://localhost:8080`; use `http://localhost:4173/?apiBase=http://YOUR_HOST:8080`
+to point it at another backend. The browser client starts on the supported Siam
+→ ICONSIAM corridor, lets riders search and swap Bangkok core places, and shows
+an explicit unavailable state when the API returns no journey. Scheduled
+results retain the API's “live feed is unavailable” message; the client never
+turns missing or unknown freshness into a live claim.
+
+Run the focused web checks with:
+
+```bash
+cd web
+npm test
+```
 
 ## Run iOS
 
