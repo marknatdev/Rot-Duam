@@ -3,7 +3,7 @@
   "issue": "BAR-37",
   "source_commit": "f3bfc584d08b5f673aa48fde8957dc3b0be9cae2",
   "started_at": "2026-07-26T08:02:40Z",
-  "completed_at": null,
+  "completed_at": "2026-07-26T08:11:23Z",
   "run_status": "blocked",
   "backend": {
     "pilot_tests": "pass",
@@ -39,5 +39,5 @@
   ],
   "unblock_owner": "Barkus mobile release/lab owner",
   "unblock_action": "Run this revision on an attached Android API 26+ target and a macOS/Xcode iOS 16+ target; capture Siam to ICONSIAM ETA/freshness and unavailable fallback on both platforms.",
-  "notes": "No credentials, tokens, signing material, device identifiers, or unredacted logs are included."
+  "notes": "The Android unit-test gate and target availability were rechecked on 2026-07-26T08:11:23Z with the same application sources. No credentials, tokens, signing material, device identifiers, or unredacted logs are included."
 }
