@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "run_id": "replace-with-run-id",
+  "source_commit": "0000000000000000000000000000000000000000",
+  "started_at": "2026-07-26T10:00:00+07:00",
+  "completed_at": "2026-07-26T18:00:00+07:00",
+  "credentials": {
+    "android": {
+      "secret_ref": "secret-manager-reference-only",
+      "api_restricted": true,
+      "application_restricted": true,
+      "negative_test_passed": true
+    },
+    "ios": {
+      "secret_ref": "secret-manager-reference-only",
+      "api_restricted": true,
+      "application_restricted": true,
+      "negative_test_passed": true
+    },
+    "bar7_server": {
+      "secret_ref": "secret-manager-reference-only",
+      "api_restricted": true,
+      "application_restricted": true,
+      "negative_test_passed": true
+    }
+  },
+  "devices": [
+    {
+      "lane": "android-low-api29",
+      "model": "replace",
+      "physical": true,
+      "os_version": "Android 10 / API 29",
+      "ram_gb": 4,
+      "app_version": "replace",
+      "build_id": "replace",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "signing_fingerprint": "SHA256:replace",
+      "scenarios": []
+    },
+    {
+      "lane": "android-mid",
+      "model": "replace",
+      "physical": true,
+      "os_version": "replace",
+      "ram_gb": 4,
+      "app_version": "replace",
+      "build_id": "replace",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "signing_fingerprint": "SHA256:replace",
+      "scenarios": []
+    },
+    {
+      "lane": "android-high",
+      "model": "replace",
+      "physical": true,
+      "os_version": "replace",
+      "ram_gb": 8,
+      "app_version": "replace",
+      "build_id": "replace",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "signing_fingerprint": "SHA256:replace",
+      "scenarios": []
+    },
+    {
+      "lane": "ios-oldest-16",
+      "model": "replace",
+      "physical": true,
+      "os_version": "iOS 16",
+      "app_version": "replace",
+      "build_id": "replace",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "signing_fingerprint": "SHA256:replace",
+      "scenarios": []
+    },
+    {
+      "lane": "ios-mid",
+      "model": "replace",
+      "physical": true,
+      "os_version": "replace",
+      "app_version": "replace",
+      "build_id": "replace",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "signing_fingerprint": "SHA256:replace",
+      "scenarios": []
+    },
+    {
+      "lane": "ios-current",
+      "model": "replace",
+      "physical": true,
+      "os_version": "replace",
+      "app_version": "replace",
+      "build_id": "replace",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "signing_fingerprint": "SHA256:replace",
+      "scenarios": []
+    }
+  ]
+}
+
