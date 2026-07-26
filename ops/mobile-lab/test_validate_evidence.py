@@ -72,8 +72,12 @@ class EvidenceValidatorTest(unittest.TestCase):
                     ),
                     "ram_gb": 4,
                     "app_version": "1.0.0",
-                    "build_id": f"build-{index}",
-                    "artifact_sha256": f"{index:064x}",
+                    "build_id": (
+                        "android-build-1" if lane.startswith("android-") else "ios-build-1"
+                    ),
+                    "artifact_sha256": (
+                        f"{1:064x}" if lane.startswith("android-") else f"{2:064x}"
+                    ),
                     "signing_fingerprint": f"SHA256:fingerprint-{index}",
                     "scenarios": scenarios,
                 }
@@ -99,6 +103,10 @@ class EvidenceValidatorTest(unittest.TestCase):
             path = root / "evidence-manifest.json"
             path.write_text(json.dumps(data))
             self.assertEqual([], VALIDATOR.validate(data, path))
+
+            data["devices"][0]["build_id"] = "different-build"
+            errors = VALIDATOR.validate(data, path)
+            self.assertTrue(any("same build_id and artifact_sha256" in error for error in errors))
 
 
 if __name__ == "__main__":

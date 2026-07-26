@@ -159,7 +159,7 @@ def validate(data: Any, manifest_path: Path) -> list[str]:
     if len(devices) != len(LANES) or set(by_lane) != LANES:
         errors.append(f"devices must contain each required lane exactly once: {sorted(LANES)}")
 
-    build_ids: set[str] = set()
+    platform_artifacts: dict[str, tuple[str, str]] = {}
     root = manifest_path.parent
     for lane in sorted(LANES):
         device = by_lane.get(lane)
@@ -170,15 +170,20 @@ def validate(data: Any, manifest_path: Path) -> list[str]:
             if not _non_placeholder(device.get(field)):
                 errors.append(f"{prefix}.{field} must be a non-placeholder string")
         build_id = device.get("build_id")
-        if isinstance(build_id, str):
-            if build_id in build_ids:
-                errors.append(f"{prefix}.build_id must be unique")
-            build_ids.add(build_id)
         digest = device.get("artifact_sha256")
         if not isinstance(digest, str) or not HEX_64.fullmatch(digest):
             errors.append(f"{prefix}.artifact_sha256 must be a lowercase SHA-256")
         elif PLACEHOLDER.search(digest):
             errors.append(f"{prefix}.artifact_sha256 must not be a placeholder")
+        if _non_placeholder(build_id) and isinstance(digest, str) and HEX_64.fullmatch(digest):
+            platform = "android" if lane.startswith("android-") else "ios"
+            artifact = (build_id, digest)
+            expected = platform_artifacts.setdefault(platform, artifact)
+            if artifact != expected:
+                errors.append(
+                    f"{prefix} must use the same build_id and artifact_sha256 as "
+                    f"the other {platform} lanes"
+                )
         if not _non_placeholder(device.get("signing_fingerprint")):
             errors.append(f"{prefix}.signing_fingerprint is required")
         if lane in {"android-low-api29", "android-mid"} and device.get("physical") is not True:

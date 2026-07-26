@@ -48,10 +48,13 @@ manifest. Redact project numbers, account identifiers, tokens, and keys.
 
 ## Signed build matrix
 
-Use a single immutable source revision and record distinct signed build IDs.
+Use a single immutable source revision and record the platform signed build IDs.
 The Android staging APK/AAB must be signed by the staging release key; the iOS
 IPA must be signed by the staging distribution identity and valid provisioning
-profile.
+profile. Run one immutable Android artifact across all Android lanes and one
+immutable iOS artifact across all iOS lanes. The Android and iOS build IDs may
+differ, but a platform's build ID and artifact SHA-256 must be identical in
+each of that platform's device rows.
 
 | Lane | Minimum required representative |
 |---|---|
@@ -118,10 +121,10 @@ Validate before upload:
 python3 ops/mobile-lab/validate_evidence.py /private/path/evidence-manifest.json
 ```
 
-The command checks completeness, unique lanes/build IDs, SHA-256 values, file
-existence, safe relative paths, credential metadata, and numeric threshold
-results. It does not determine whether a recording is truthful; the reviewer
-must spot-check the raw files.
+The command checks completeness, unique lanes, platform-consistent build IDs
+and SHA-256 values, file existence, safe relative paths, credential metadata,
+and numeric threshold results. It does not determine whether a recording is
+truthful; the reviewer must spot-check the raw files.
 
 Each scenario entry uses this shape. Use the exact metric names below where they
 apply; scenarios without numeric gates use an empty `metrics` object.
