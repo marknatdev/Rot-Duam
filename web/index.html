@@ -1,98 +1,21 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f4f1e9" />
-    <meta name="description" content="Rot Duam helps riders find a clear multimodal route across Bangkok." />
-    <title>Rot Duam · Bangkok rides, made clear</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css" />
-  </head>
-  <body>
-    <div class="page-glow page-glow-one" aria-hidden="true"></div>
-    <div class="page-glow page-glow-two" aria-hidden="true"></div>
-    <header class="site-header shell">
-      <a class="brand" href="./" aria-label="Rot Duam home">
-        <span class="brand-mark">R</span>
-        <span>
-          <strong>rot duam</strong>
-          <small>รถด่วน · move together</small>
-        </span>
-      </a>
-      <div class="pilot-badge"><span class="pilot-dot"></span> Bangkok core pilot</div>
-    </header>
-
-    <main class="shell">
-      <section class="intro" aria-labelledby="page-title">
-        <p class="eyebrow">Your city, in one view <span>///</span> กรุงเทพมหานคร</p>
-        <h1 id="page-title">A clearer way<br /><em>across Bangkok.</em></h1>
-        <p class="intro-copy">Plan a ride that joins Bangkok’s trains, buses, and boats. We’ll show you what we know — and what we don’t.</p>
-      </section>
-
-      <section class="workspace" aria-label="Route planner">
-        <div class="planner-card card">
-          <div class="card-heading">
-            <div>
-              <p class="section-kicker">01 / Plan your ride</p>
-              <h2>Where are you going?</h2>
-            </div>
-            <span class="location-pin" aria-hidden="true">⌖</span>
-          </div>
-
-          <form id="planner-form" novalidate>
-            <div class="location-fields">
-              <div class="location-field origin-field">
-                <span class="field-marker field-marker-origin" aria-hidden="true"></span>
-                <label for="origin-input">Starting point <span>ต้นทาง</span></label>
-                <input id="origin-input" name="origin" type="text" autocomplete="off" placeholder="Search a place" value="Siam" />
-                <div class="suggestions" id="origin-suggestions" role="listbox" aria-label="Starting point suggestions"></div>
-              </div>
-              <button class="swap-button" id="swap-button" type="button" aria-label="Swap starting point and destination" title="Swap locations">↕</button>
-              <div class="location-field destination-field">
-                <span class="field-marker field-marker-destination" aria-hidden="true"></span>
-                <label for="destination-input">Destination <span>ปลายทาง</span></label>
-                <input id="destination-input" name="destination" type="text" autocomplete="off" placeholder="Search a place" value="ICONSIAM" />
-                <div class="suggestions" id="destination-suggestions" role="listbox" aria-label="Destination suggestions"></div>
-              </div>
-            </div>
-            <button class="primary-button" id="plan-button" type="submit">
-              <span>Find my route</span><span class="button-arrow" aria-hidden="true">↗</span>
-            </button>
-            <p class="form-error" id="form-error" role="alert" hidden></p>
-          </form>
-
-          <div class="quick-route">
-            <span>Try a pilot route</span>
-            <button type="button" id="quick-route">Siam <span>→</span> ICONSIAM</button>
-          </div>
-        </div>
-
-        <div class="result-column" id="result-column" aria-live="polite">
-          <div class="result-placeholder card">
-            <div class="placeholder-orbit" aria-hidden="true"><span></span><i></i></div>
-            <p class="section-kicker">02 / Your route</p>
-            <h2>Choose two places<br />to get moving.</h2>
-            <p>Routes in the Bangkok core are built from the pilot’s supported public corridors.</p>
-            <div class="placeholder-line"></div>
-            <small>Route planning is an estimate, not a live vehicle tracker.</small>
-          </div>
-        </div>
-      </section>
-
-      <section class="trust-strip" aria-label="Pilot limitations">
-        <div class="trust-item"><span class="trust-icon">◌</span><span><strong>Honest by design</strong><small>No made-up live status</small></span></div>
-        <div class="trust-item"><span class="trust-icon">↝</span><span><strong>Multimodal</strong><small>Train · bus · boat</small></span></div>
-        <div class="trust-item"><span class="trust-icon">◎</span><span><strong>Bangkok core</strong><small>Small, useful starting point</small></span></div>
-      </section>
-    </main>
-
-    <footer class="shell site-footer">
-      <span>Rot Duam / Barkus</span>
-      <span>Public timetable pilot · <a href="https://github.com/" aria-label="Project information">About this data ↗</a></span>
-    </footer>
-    <script type="module" src="app.js"></script>
-  </body>
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="ค้นหาเส้นทาง BTS, MRT และ SRT ที่เร็วที่สุดพร้อมค่าโดยสาร">
+  <meta name="theme-color" content="#F5F5F7">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="รถด่วน">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <title>รถด่วน · Rot Duam</title>
+  <link rel="manifest" href="manifest.json">
+</head>
+<body>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
 </html>
