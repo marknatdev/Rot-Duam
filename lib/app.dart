@@ -7,57 +7,52 @@ class RotDuamApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const appleBlue = Color(0xFF0071E3);
-    const nearBlack = Color(0xFF1D1D1F);
+    const mapBlue = Color(0xFF1A73E8);
+    const ink = Color(0xFF202124);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'รถด่วน · Rot Duam',
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.light,
-        scaffoldBackgroundColor: const Color(0xFFF5F5F7),
+        scaffoldBackgroundColor: const Color(0xFFF8F9FA),
         colorScheme: ColorScheme.fromSeed(
-          seedColor: appleBlue,
-          primary: appleBlue,
+          seedColor: mapBlue,
+          primary: mapBlue,
           surface: Colors.white,
-          onSurface: nearBlack,
+          onSurface: ink,
+          outline: const Color(0xFFDADCE0),
         ),
         textTheme: const TextTheme(
           displaySmall: TextStyle(
-            color: nearBlack,
-            fontSize: 34,
-            fontWeight: FontWeight.w700,
-            height: 1.08,
-            letterSpacing: -0.8,
+            color: ink,
+            fontSize: 32,
+            fontWeight: FontWeight.w600,
+            height: 1.12,
           ),
           headlineSmall: TextStyle(
-            color: nearBlack,
+            color: ink,
             fontSize: 22,
-            fontWeight: FontWeight.w700,
-            height: 1.15,
-            letterSpacing: -0.35,
+            fontWeight: FontWeight.w600,
+            height: 1.2,
           ),
           titleMedium: TextStyle(
-            color: nearBlack,
-            fontSize: 17,
+            color: ink,
+            fontSize: 16,
             fontWeight: FontWeight.w600,
-            letterSpacing: -0.25,
           ),
-          bodyMedium: TextStyle(
-            color: nearBlack,
-            fontSize: 15,
-            height: 1.35,
-            letterSpacing: -0.2,
-          ),
+          bodyMedium: TextStyle(color: ink, fontSize: 14, height: 1.4),
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
-            backgroundColor: appleBlue,
+            backgroundColor: mapBlue,
             foregroundColor: Colors.white,
-            minimumSize: const Size.fromHeight(50),
-            shape: const StadiumBorder(),
+            minimumSize: const Size.fromHeight(48),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
             textStyle: const TextStyle(
-              fontSize: 17,
+              fontSize: 15,
               fontWeight: FontWeight.w600,
             ),
           ),
