@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -345,6 +343,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final viewportHeight = MediaQuery.sizeOf(context).height;
+    final routeSheetHeight = (viewportHeight * 0.40)
+        .clamp(240.0, 336.0)
+        .toDouble();
+    final showMapControl = viewportHeight >= 700;
     return Scaffold(
       body: Stack(
         children: [
@@ -358,13 +361,37 @@ class _HomeScreenState extends State<HomeScreen> {
             onLongPress: _pinPoint,
           ),
           if (_externalServicesAccepted)
-            const Positioned(right: 11, bottom: 345, child: _MapAttribution()),
+            Positioned(
+              right: 10,
+              bottom: routeSheetHeight + 2,
+              child: const _MapAttribution(),
+            ),
+          if (showMapControl)
+            Positioned(
+              right: 12,
+              bottom: routeSheetHeight + 40,
+              child: SafeArea(
+                top: false,
+                child: Material(
+                  color: Colors.white,
+                  elevation: 3,
+                  shadowColor: const Color(0x40000000),
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    tooltip: 'จัดกึ่งกลางเส้นทาง',
+                    onPressed: _fitSelectedPlan,
+                    icon: const Icon(Icons.my_location_rounded),
+                    color: const Color(0xFF3C4043),
+                  ),
+                ),
+              ),
+            ),
           SafeArea(
             bottom: false,
             child: Align(
               alignment: Alignment.topCenter,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 600),
                   child: _SearchCard(
@@ -385,10 +412,11 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Align(
               alignment: Alignment.bottomCenter,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                padding: EdgeInsets.zero,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 600),
                   child: _JourneyCard(
+                    maxHeight: routeSheetHeight,
                     plans: _plans,
                     selectedIndex: _selectedIndex,
                     loadingBus: _loadingBus,
@@ -509,7 +537,7 @@ class _JourneyMap extends StatelessWidget {
     height: 46,
     child: Container(
       decoration: BoxDecoration(
-        color: origin ? const Color(0xFF1D1D1F) : const Color(0xFF0071E3),
+        color: origin ? const Color(0xFF1A73E8) : const Color(0xFFEA4335),
         shape: BoxShape.circle,
         border: Border.all(color: Colors.white, width: 4),
         boxShadow: const [
@@ -550,188 +578,177 @@ class _SearchCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(26),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.92),
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.78)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x25000000),
-                blurRadius: 28,
-                offset: Offset(0, 9),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF1D1D1F),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.route_rounded,
-                      color: Colors.white,
-                      size: 21,
+    return Material(
+      key: const Key('directions-panel'),
+      color: Colors.white,
+      elevation: 3,
+      shadowColor: const Color(0x30000000),
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Row(
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Color(0xFFE8F0FE),
+                    shape: BoxShape.circle,
+                  ),
+                  child: SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: Icon(
+                      Icons.directions_rounded,
+                      color: Color(0xFF1A73E8),
+                      size: 22,
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'รถด่วน',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
+                ),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'วางแผนเส้นทาง',
+                        style: TextStyle(
+                          color: Color(0xFF202124),
+                          fontSize: 19,
+                          fontWeight: FontWeight.w600,
                         ),
-                        Text(
-                          'BANGKOK DOOR-TO-DOOR',
-                          style: TextStyle(
-                            color: Color(0xFF86868B),
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.65,
+                      ),
+                      Text(
+                        'รถด่วน',
+                        style: TextStyle(
+                          color: Color(0xFF5F6368),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Stack(
+              alignment: Alignment.centerRight,
+              children: [
+                Column(
+                  children: [
+                    _PlaceField(
+                      label: 'จาก',
+                      place: origin,
+                      color: const Color(0xFF1A73E8),
+                      onTap: onOriginTap,
+                    ),
+                    const SizedBox(height: 7),
+                    _PlaceField(
+                      label: 'ไป',
+                      place: destination,
+                      color: const Color(0xFFEA4335),
+                      onTap: onDestinationTap,
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Material(
+                    color: Colors.white,
+                    elevation: 1,
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      tooltip: 'สลับต้นทางและปลายทาง',
+                      onPressed: onSwap,
+                      icon: const Icon(Icons.swap_vert_rounded),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    onPressed: planning ? null : onSearch,
+                    icon: planning
+                        ? const SizedBox(
+                            width: 17,
+                            height: 17,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.alt_route_rounded, size: 19),
+                    label: Text(planning ? 'กำลังคำนวณ…' : 'ค้นหาเส้นทาง'),
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  flex: 2,
+                  child: Container(
+                    height: 48,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F3F4),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.location_on_outlined,
+                          size: 17,
+                          color: Color(0xFF5F6368),
+                        ),
+                        SizedBox(width: 4),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              'ปักจุดบนแผนที่',
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: Color(0xFF3C4043),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const _StatusPill(),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Stack(
-                alignment: Alignment.centerRight,
-                children: [
-                  Column(
-                    children: [
-                      _PlaceField(
-                        label: 'จาก',
-                        place: origin,
-                        color: const Color(0xFF1D1D1F),
-                        onTap: onOriginTap,
-                      ),
-                      const SizedBox(height: 7),
-                      _PlaceField(
-                        label: 'ไป',
-                        place: destination,
-                        color: const Color(0xFF0071E3),
-                        onTap: onDestinationTap,
-                      ),
-                    ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            const Row(
+              children: [
+                Icon(
+                  Icons.touch_app_rounded,
+                  size: 13,
+                  color: Color(0xFF86868B),
+                ),
+                SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    'แตะแผนที่ค้างไว้เพื่อเลือกต้นทางหรือปลายทาง',
+                    style: TextStyle(color: Color(0xFF86868B), fontSize: 10.5),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Material(
-                      color: Colors.white,
-                      elevation: 2,
-                      shape: const CircleBorder(),
-                      child: IconButton(
-                        tooltip: 'สลับต้นทางและปลายทาง',
-                        onPressed: onSwap,
-                        icon: const Icon(Icons.swap_vert_rounded),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: planning ? null : onSearch,
-                      icon: planning
-                          ? const SizedBox(
-                              width: 17,
-                              height: 17,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.alt_route_rounded, size: 19),
-                      label: Text(planning ? 'กำลังคำนวณ…' : 'ค้นหาเส้นทาง'),
-                    ),
-                  ),
-                  const SizedBox(width: 9),
-                  Container(
-                    height: 48,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF5F5F7),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    alignment: Alignment.center,
-                    child: const Text(
-                      'ปักจุดบนแผนที่',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 7),
-              const Row(
-                children: [
-                  Icon(
-                    Icons.touch_app_rounded,
-                    size: 13,
-                    color: Color(0xFF86868B),
-                  ),
-                  SizedBox(width: 5),
-                  Expanded(
-                    child: Text(
-                      'แตะแผนที่ค้างไว้เพื่อเลือกต้นทางหรือปลายทาง',
-                      style: TextStyle(
-                        color: Color(0xFF86868B),
-                        fontSize: 10.5,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusPill extends StatelessWidget {
-  const _StatusPill();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-      decoration: BoxDecoration(
-        color: const Color(0xFFE8F7ED),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: const Text(
-        'รถไฟ • รถเมล์ • Taxi',
-        style: TextStyle(
-          color: Color(0xFF16853D),
-          fontSize: 9.5,
-          fontWeight: FontWeight.w700,
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -754,11 +771,11 @@ class _PlaceField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFFF5F5F7),
-      borderRadius: BorderRadius.circular(14),
+      color: const Color(0xFFF1F3F4),
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(13, 9, 56, 9),
           child: Row(
@@ -778,7 +795,7 @@ class _PlaceField extends StatelessWidget {
                 child: Text(
                   label,
                   style: const TextStyle(
-                    color: Color(0xFF86868B),
+                    color: Color(0xFF5F6368),
                     fontSize: 11,
                   ),
                 ),
@@ -792,6 +809,7 @@ class _PlaceField extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
+                        color: Color(0xFF202124),
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                       ),
@@ -802,7 +820,7 @@ class _PlaceField extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: Color(0xFF86868B),
+                          color: Color(0xFF5F6368),
                           fontSize: 9.5,
                         ),
                       ),
@@ -819,6 +837,7 @@ class _PlaceField extends StatelessWidget {
 
 class _JourneyCard extends StatelessWidget {
   const _JourneyCard({
+    required this.maxHeight,
     required this.plans,
     required this.selectedIndex,
     required this.loadingBus,
@@ -827,6 +846,7 @@ class _JourneyCard extends StatelessWidget {
     required this.onProviderTap,
   });
 
+  final double maxHeight;
   final List<JourneyPlan> plans;
   final int selectedIndex;
   final bool loadingBus;
@@ -840,16 +860,18 @@ class _JourneyCard extends StatelessWidget {
         ? null
         : plans[selectedIndex.clamp(0, plans.length - 1)];
     return Container(
-      constraints: const BoxConstraints(maxHeight: 326),
-      padding: const EdgeInsets.fromLTRB(16, 9, 16, 13),
+      key: const Key('route-bottom-sheet'),
+      width: double.infinity,
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      padding: const EdgeInsets.fromLTRB(16, 9, 16, 14),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.97),
-        borderRadius: BorderRadius.circular(27),
+        color: Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x32000000),
-            blurRadius: 34,
-            offset: Offset(0, 12),
+            color: Color(0x26000000),
+            blurRadius: 18,
+            offset: Offset(0, -3),
           ),
         ],
       ),
@@ -863,7 +885,7 @@ class _JourneyCard extends StatelessWidget {
                   height: 4,
                   margin: const EdgeInsets.only(bottom: 9),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFD2D2D7),
+                    color: const Color(0xFFDADCE0),
                     borderRadius: BorderRadius.circular(99),
                   ),
                 ),
@@ -881,14 +903,18 @@ class _JourneyCard extends StatelessWidget {
                         label: Text(plans[index].title),
                         labelStyle: TextStyle(
                           color: selected
-                              ? Colors.white
-                              : const Color(0xFF3A3A3C),
+                              ? const Color(0xFF1967D2)
+                              : const Color(0xFF3C4043),
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
-                        selectedColor: const Color(0xFF1D1D1F),
-                        backgroundColor: const Color(0xFFF2F2F7),
-                        side: BorderSide.none,
+                        selectedColor: const Color(0xFFE8F0FE),
+                        backgroundColor: Colors.white,
+                        side: BorderSide(
+                          color: selected
+                              ? const Color(0xFFAECBFA)
+                              : const Color(0xFFDADCE0),
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(999),
                         ),
@@ -908,7 +934,7 @@ class _JourneyCard extends StatelessWidget {
                           Text(
                             selectedIndex == 0 ? 'เร็วที่สุด' : plan.title,
                             style: const TextStyle(
-                              color: Color(0xFF34C759),
+                              color: Color(0xFF188038),
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                             ),
@@ -916,6 +942,7 @@ class _JourneyCard extends StatelessWidget {
                           Text(
                             '${plan.totalMinutes} นาที',
                             style: const TextStyle(
+                              color: Color(0xFF202124),
                               fontSize: 29,
                               fontWeight: FontWeight.w700,
                               height: 1.02,

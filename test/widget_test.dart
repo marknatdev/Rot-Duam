@@ -13,6 +13,54 @@ import 'package:rot_duam/services/nominatim_service.dart';
 import 'package:rot_duam/services/osrm_service.dart';
 
 void main() {
+  testWidgets('home uses a compact map-first directions layout', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          externalServicesAccepted: true,
+          busNetworkLoader: _emptyBusNetwork,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.byKey(const Key('directions-panel')), findsOneWidget);
+    expect(find.byKey(const Key('route-bottom-sheet')), findsOneWidget);
+    expect(find.text('วางแผนเส้นทาง'), findsOneWidget);
+    expect(find.byTooltip('จัดกึ่งกลางเส้นทาง'), findsOneWidget);
+  });
+
+  testWidgets('compact viewport keeps route panels separated', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          externalServicesAccepted: true,
+          busNetworkLoader: _emptyBusNetwork,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+
+    final directions = tester.getRect(
+      find.byKey(const Key('directions-panel')),
+    );
+    final routes = tester.getRect(find.byKey(const Key('route-bottom-sheet')));
+    expect(directions.bottom, lessThanOrEqualTo(routes.top));
+    expect(find.byTooltip('จัดกึ่งกลางเส้นทาง'), findsNothing);
+  });
+
   testWidgets('home presents a door-to-door Bangkok journey planner', (
     tester,
   ) async {

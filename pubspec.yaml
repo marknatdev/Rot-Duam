@@ -1,7 +1,7 @@
 name: rot_duam
 description: "Rot Duam — door-to-door Bangkok multimodal journey planner"
 publish_to: "none"
-version: 2.0.0+2
+version: 2.1.0+3
 
 environment:
   sdk: ^3.11.5
