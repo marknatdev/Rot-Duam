@@ -1,7 +1,7 @@
 name: rot_duam
-description: "Rot Duam — Bangkok rail route planner for BTS, MRT and SRT"
+description: "Rot Duam — door-to-door Bangkok multimodal journey planner"
 publish_to: "none"
-version: 1.0.0+1
+version: 2.0.0+2
 
 environment:
   sdk: ^3.11.5
@@ -12,6 +12,8 @@ dependencies:
   cupertino_icons: ^1.0.8
   flutter_map: ^8.2.2
   latlong2: ^0.9.1
+  http: ^1.5.0
+  url_launcher: ^6.3.2
 
 dev_dependencies:
   flutter_test:
@@ -31,3 +33,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/app_icon.png
+    - assets/bangkok_bus_network.json

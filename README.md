@@ -2,81 +2,132 @@
 
 ![หน้าจอแอปรถด่วนบนมือถือ](docs/app-preview.png)
 
-แอปนำทางรถไฟในกรุงเทพฯ สำหรับค้นหาเส้นทางที่เร็วที่สุดระหว่างสถานี **BTS, MRT และ SRT** พร้อมเวลาเดินทาง จำนวนครั้งที่เปลี่ยนสาย และค่าโดยสารประมาณการ บนแผนที่ OpenStreetMap
+แอป Flutter สำหรับวางแผนการเดินทางแบบ **door-to-door ในกรุงเทพฯ** ผู้ใช้ค้นหาสถานที่หรือปักหมุดบนแผนที่ แล้วเปรียบเทียบเส้นทางเดิน รถเมล์ BTS, MRT, SRT แท็กซี่ และบริการเรียกรถ
 
-โปรเจกต์นี้เป็นการสร้างใหม่ด้วย Flutter ที่ root ของ repository โดยไม่ใช้โครงสร้าง `mobile/`, `web/` หรือ backend เดิม
+## ความสามารถ
 
-## จุดเด่น
+- ค้นหาสถานที่ภาษาไทย/อังกฤษในเขตกรุงเทพฯ ด้วย OpenStreetMap Nominatim
+- แตะแผนที่ค้างไว้เพื่อกำหนดต้นทางหรือปลายทางได้ทุกพิกัด
+- คำนวณ first/last mile เป็นการเดิน รถเมล์ หรือแท็กซี่
+- คำนวณเส้นทางรถไฟ BTS, MRT และ SRT ด้วย graph routing
+- เส้นทางรถเมล์ BMTA แบบออฟไลน์ 3,872 ป้าย และ 312 route variants
+- เปรียบเทียบทางเลือกขนส่งสาธารณะ รถเมล์ เดิน และแท็กซี่
+- คำนวณค่าโดยสารรถไฟ รถเมล์ และแท็กซี่โดยประมาณ
+- ใช้ OSRM แสดงแนวถนนและระยะทางสำหรับเส้นทางรถยนต์
+- เปิดหน้าทางการของ Grab, Bolt หรือ LINE MAN พร้อมคัดลอกพิกัดของ **ช่วงแท็กซี่ที่เลือก**
+- แสดงแต่ละช่วงการเดินทางด้วยสีและไอคอนบนแผนที่
 
-- แผนที่รถไฟแบบโต้ตอบ ครอบคลุมสายหลักของ BTS, MRT และรถไฟชานเมือง SRT
-- ค้นหาสถานีได้ทั้งภาษาไทย ภาษาอังกฤษ และรหัสสถานี
-- Route engine แบบ Dijkstra คำนึงถึงเวลารอรถ เวลาเดินทาง และเวลาเปลี่ยนสาย
-- แยกเส้นทางเป็นช่วง พร้อมจำนวนสถานี เวลา และผู้ให้บริการ
-- คำนวณค่าโดยสารประมาณการแยกตามผู้ให้บริการ
-- UI ภาษาไทยสไตล์ Apple: เน้นพื้นที่ว่าง กระจกเบลอ ตัวอักษรชัด และสี accent เดียว
-- ทำงานแบบ offline สำหรับการคำนวณเส้นทาง ส่วนแผนที่พื้นหลังต้องใช้อินเทอร์เน็ต
-- GitHub Actions ทดสอบ วิเคราะห์ และ build Android/iOS ทุก Pull Request
+## วิธีใช้งาน
 
-## เริ่มต้นใช้งาน
+1. แตะช่อง **จาก** หรือ **ไป** เพื่อค้นหาสถานที่
+2. หรือแตะแผนที่ค้างไว้แล้วเลือกว่าจะใช้จุดนั้นเป็นต้นทางหรือปลายทาง
+3. กด **ค้นหาเส้นทาง**
+4. เลือกการ์ดทางเลือก เช่น ขนส่งสาธารณะ รถเมล์ หรือ Taxi / เรียกรถ
+5. หากเส้นทางมีช่วงแท็กซี่ สามารถกด Grab, Bolt หรือ LINE MAN ได้
 
-ต้องใช้ Flutter `3.41.7` หรือใหม่กว่า
+## แหล่งข้อมูล
+
+| ข้อมูล | แหล่งที่มา | หมายเหตุ |
+|---|---|---|
+| แผนที่และสถานที่ | OpenStreetMap / Nominatim | ส่งข้อความไปยัง public Nominatim เฉพาะเมื่อกดค้นหา มี cache ใน session |
+| เส้นทางถนน | OSRM demo service | ส่งพิกัดต้นทาง/ปลายทางหลังผู้ใช้ยอมรับ disclosure และกดคำนวณ |
+| รถเมล์ BMTA | OTP “Namtang” GTFS feed version `20230422` | static snapshot ภายใต้ CC BY 4.0; สร้าง asset ด้วย `tool/build_bus_network.py` |
+| BTS/MRT/SRT | network graph ภายในแอป | static timetable estimates |
+| แท็กซี่ | อัตราแบบช่วงระยะทางที่ประกาศใช้ในปี 2566 | ฐาน ฿35 ใช้กับรถขนาดเล็ก; รถขนาดใหญ่มีฐาน ฿40 และราคาจริงอาจมีรถติด ทางด่วน สนามบิน หรือค่าบริการอื่น |
+
+GTFS snapshot ที่ใช้สร้าง asset:
+
+<https://github.com/asiripanich/bangkok-gtfs/tree/fa103ca24d78fe628469c4ead31f9dcd8e5f3319/data/gtfs>
+
+ข้อมูล Namtang เปิดโดย สนข. ภายใต้ [CC BY 4.0](https://namtang-api.otp.go.th/opendata) รายละเอียด attribution และการแปลงข้อมูลอยู่ใน [DATA_ATTRIBUTION.md](DATA_ATTRIBUTION.md) โดย compact graph จะตัด stop occurrence ที่ซ้ำใน pattern เดียวเพื่อหลีกเลี่ยงสถานะ loop ที่กำกวม
+
+## ความเป็นส่วนตัวและบริการภายนอก
+
+- การค้นหาสถานที่จะส่ง **ข้อความที่พิมพ์** ไปยัง public Nominatim; แอปแสดง disclosure และลิงก์นโยบายในหน้าค้นหา
+- การคำนวณเส้นทางถนนจะส่ง **พิกัดต้นทางและปลายทางอย่างแม่นยำ** ไปยัง public OSRM หลังผู้ใช้กดยอมรับใน dialog
+- ผู้ให้บริการภายนอกอาจเห็น IP address และเก็บ request logs ตามนโยบายของตน แอปไม่ส่งชื่อหรือบัญชี Rot Duam เพราะไม่มีระบบบัญชีผู้ใช้
+- นโยบาย Nominatim: <https://operations.osmfoundation.org/policies/nominatim/>
+- ลิขสิทธิ์/เงื่อนไข OpenStreetMap: <https://www.openstreetmap.org/copyright>
+- OSRM: <https://project-osrm.org/>
+
+## ข้อจำกัดที่ต้องทราบ
+
+- แอปนี้เป็น **journey planner** ไม่ใช่ระบบ turn-by-turn navigation หรือข้อมูลจราจรสดระดับ Google Maps
+- ตำแหน่งรถเมล์ รถไฟ การยกเลิกเที่ยว และความล่าช้ายังไม่ใช่ real-time
+- GTFS รถเมล์เป็น snapshot ปี 2023 เส้นทางจริงอาจเปลี่ยนแปลง ควรตรวจสอบกับ BMTA ก่อนเดินทาง
+- ค่าโดยสารทุกประเภทเป็นค่าประมาณ
+- Grab, Bolt และ LINE MAN ไม่มี public consumer booking API ที่นำมาใช้ได้โดยไม่เป็น partner แอปจึงเปิดหน้าทางการและคัดลอกพิกัดให้ผู้ใช้เลือกจุดรับ–ส่งและตรวจราคาจริงในแอปผู้ให้บริการ
+- Nominatim ถูกจำกัดรวมทั้ง process ไม่เกินหนึ่งคำขอต่อวินาทีและไม่ทำ autocomplete; งาน production ควรตั้ง proxy/cache หรือใช้ hosted/self-hosted provider
+- Public OSRM demo และ OpenStreetMap tile server ไม่มี production SLA และเหมาะกับ prototype/ปริมาณจำกัด งาน production ควรใช้ provider ที่มี SLA
+
+## โครงสร้างสำคัญ
+
+```text
+lib/
+├── data/
+│   ├── bangkok_bus_data.dart
+│   └── bangkok_network.dart
+├── domain/
+│   ├── bus_planner.dart
+│   ├── journey.dart
+│   ├── multimodal_planner.dart
+│   ├── route_planner.dart
+│   └── taxi_fare.dart
+├── services/
+│   ├── nominatim_service.dart
+│   ├── osrm_service.dart
+│   ├── journey_request_coordinator.dart
+│   └── ride_hailing_links.dart
+└── presentation/home_screen.dart
+```
+
+## พัฒนาและทดสอบ
+
+ต้องใช้ Flutter stable และ Dart ตามที่ระบุใน `pubspec.yaml`
 
 ```bash
 flutter pub get
+flutter analyze
+flutter test
 flutter run
 ```
 
-## ตรวจสอบคุณภาพ
-
-```bash
-dart format --output=none --set-exit-if-changed lib test
-flutter analyze
-flutter test
-flutter build web --release
-```
-
-## Build มือถือ
-
-### Android
+สร้าง Android APK:
 
 ```bash
 flutter build apk --release
 ```
 
-ไฟล์จะอยู่ที่ `build/app/outputs/flutter-apk/app-release.apk`
+สำหรับ production ให้ชี้ไปยัง provider/self-hosted services ที่มี SLA:
 
-### iOS
+```bash
+flutter build apk --release \
+  --dart-define=ROT_DUAM_NOMINATIM_URL=https://geocoder.example.com \
+  --dart-define=ROT_DUAM_OSRM_URL=https://router.example.com \
+  --dart-define=ROT_DUAM_TILE_URL=https://tiles.example.com/{z}/{x}/{y}.png
+```
 
-ต้องใช้ macOS และ Xcode:
+Nominatim endpoint ยังอ่านจาก `config/public-services.json` ผ่าน GitHub Raw ตอนค้นหาครั้งแรก เพื่อให้ผู้ดูแลสลับ endpoint ได้โดยไม่ต้องออก APK ใหม่ หาก remote config ใช้งานไม่ได้ แอปจึง fallback ไปยังค่า `ROT_DUAM_NOMINATIM_URL` ข้างต้น
+
+สร้าง iOS แบบไม่ลงนามบน macOS:
 
 ```bash
 flutter build ios --release --no-codesign
 ```
 
-GitHub Actions จะ build Android APK และ iOS `.app` แบบ unsigned แล้วอัปโหลดเป็น artifacts ให้อัตโนมัติ ดูที่แท็บ **Actions → Mobile CI**
+## GitHub Actions
 
-## โครงสร้างใหม่
+Workflow `.github/workflows/mobile-ci.yml` ทำงานเมื่อ push เข้า `main`, pull request และ manual dispatch โดย:
 
-```text
-lib/
-├── data/          # ชุดข้อมูลสถานีและเส้นทางรถไฟกรุงเทพฯ
-├── domain/        # models, fare policy และ route planner
-└── presentation/  # UI แผนที่และตัวเลือกสถานี
-test/              # unit tests และ widget tests
-.github/workflows/ # test + Android/iOS builds
-```
+1. ตรวจ format
+2. รัน `flutter analyze`
+3. รัน tests พร้อม coverage
+4. build Android release APK
+5. build iOS release แบบ unsigned บน macOS
+6. upload artifacts
 
-## วิธีคำนวณ
+## License
 
-1. แต่ละสถานีและสายรถไฟถูกแปลงเป็นกราฟ
-2. Route engine ใช้ Dijkstra เพื่อหาค่าเวลารวมน้อยที่สุด
-3. น้ำหนักประกอบด้วยเวลารอเฉลี่ย เวลาเดินทางต่อช่วง และเวลาเปลี่ยนสาย
-4. ค่าโดยสารคำนวณจากจำนวนสถานีตาม operator แล้วจำกัดเพดานราคา
+ซอร์สโค้ด: GPL-3.0 — ดูที่ [LICENSE](LICENSE)
 
-> [!IMPORTANT]
-> เวลาและค่าโดยสารในเวอร์ชันนี้เป็น **ค่าประมาณเพื่อการวางแผน** ไม่ใช่ข้อมูลสด และอัตราจริงอาจต่างออกไปตามส่วนต่อขยาย โปรโมชัน บัตรโดยสาร และประกาศของผู้ให้บริการ โปรดตรวจสอบข้อมูลล่าสุดก่อนเดินทาง
-
-## แผนที่และสิทธิ์การใช้งาน
-
-- Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
-- Source code ใช้สัญญาอนุญาต [GPL-3.0](LICENSE)
+ข้อมูล OTP “Namtang” ที่แปลงเป็น bus asset: CC BY 4.0 — ดูที่ [DATA_ATTRIBUTION.md](DATA_ATTRIBUTION.md)
