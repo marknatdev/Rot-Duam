@@ -63,4 +63,42 @@ void main() {
     expect(notice, contains('PDPA'));
     expect(notice, contains('GDPR'));
   });
+
+  test('mobile platforms request foreground location only', () {
+    final androidManifest = File(
+      'android/app/src/main/AndroidManifest.xml',
+    ).readAsStringSync();
+    final iosPlist = File('ios/Runner/Info.plist').readAsStringSync();
+    final iosPodfile = File('ios/Podfile').readAsStringSync();
+
+    expect(
+      androidManifest,
+      contains('android.permission.ACCESS_COARSE_LOCATION'),
+    );
+    expect(
+      androidManifest,
+      contains('android.permission.ACCESS_FINE_LOCATION'),
+    );
+    expect(androidManifest, isNot(contains('ACCESS_BACKGROUND_LOCATION')));
+    expect(iosPlist, contains('NSLocationWhenInUseUsageDescription'));
+    expect(iosPlist, isNot(contains('NSLocationAlwaysUsageDescription')));
+    expect(iosPodfile, contains("platform :ios, '15.0'"));
+    expect(iosPodfile, contains("target 'RunnerTests' do"));
+    expect(iosPodfile, contains('inherit! :search_paths'));
+    expect(
+      iosPodfile,
+      contains('flutter_additional_ios_build_settings(target)'),
+    );
+    expect(
+      RegExp(
+        "if target\\.name == 'geolocator_apple'[\\s\\S]*"
+        'BYPASS_PERMISSION_LOCATION_ALWAYS=1',
+      ).hasMatch(iosPodfile),
+      isTrue,
+    );
+    expect(
+      RegExp('BYPASS_PERMISSION_LOCATION_ALWAYS=1').allMatches(iosPodfile),
+      hasLength(1),
+    );
+  });
 }

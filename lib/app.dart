@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'presentation/home_screen.dart';
 
 class RotDuamApp extends StatelessWidget {
-  const RotDuamApp({super.key});
+  const RotDuamApp({super.key, this.currentLocationLoader});
+
+  final CurrentLocationLoader? currentLocationLoader;
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +64,7 @@ class RotDuamApp extends StatelessWidget {
           surfaceTintColor: Colors.transparent,
         ),
       ),
-      home: const HomeScreen(),
+      home: HomeScreen(currentLocationLoader: currentLocationLoader),
     );
   }
 }

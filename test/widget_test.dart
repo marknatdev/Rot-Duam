@@ -8,13 +8,87 @@ import 'package:latlong2/latlong.dart';
 import 'package:rot_duam/app.dart';
 import 'package:rot_duam/domain/bus_planner.dart';
 import 'package:rot_duam/domain/journey.dart';
+import 'package:rot_duam/domain/taxi_fare.dart';
 import 'package:rot_duam/presentation/home_screen.dart';
+import 'package:rot_duam/services/device_location_service.dart';
 import 'package:rot_duam/services/nominatim_service.dart';
 import 'package:rot_duam/services/osrm_service.dart';
 import 'package:rot_duam/services/privacy_controller.dart';
 import 'package:rot_duam/services/user_data_store.dart';
 
 void main() {
+  testWidgets('shows only a destination search bar before selection', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          externalServicesAccepted: true,
+          currentLocationLoader: _testCurrentLocation,
+          busNetworkLoader: _emptyBusNetwork,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('destination-search-bar')), findsOneWidget);
+    expect(find.byKey(const Key('directions-panel')), findsNothing);
+    expect(find.byKey(const Key('route-bottom-sheet')), findsNothing);
+    expect(find.text('สยามพารากอน'), findsNothing);
+  });
+
+  testWidgets('shows the directions frame after selecting a search result', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          externalServicesAccepted: true,
+          currentLocationLoader: _testCurrentLocation,
+          geocoder: _StaticGeocoder(),
+          busNetworkLoader: _emptyBusNetwork,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('destination-search-bar')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'ปลายทางทดสอบ');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ปลายทางทดสอบ').last);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('destination-search-bar')), findsNothing);
+    expect(find.byKey(const Key('directions-panel')), findsOneWidget);
+    expect(find.byKey(const Key('route-bottom-sheet')), findsOneWidget);
+    expect(find.text('ปลายทางทดสอบ'), findsOneWidget);
+  });
+
+  testWidgets('clearing a selected destination returns to the search bar', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          externalServicesAccepted: true,
+          initialDestination: _testDestination,
+          currentLocationLoader: _testCurrentLocation,
+          busNetworkLoader: _emptyBusNetwork,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('destination-clear')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('destination-search-bar')), findsOneWidget);
+    expect(find.byKey(const Key('directions-panel')), findsNothing);
+    expect(find.byKey(const Key('route-bottom-sheet')), findsNothing);
+  });
+
   testWidgets(
     'bottom tab bar groups route saved history and privacy features',
     (tester) async {
@@ -27,6 +101,8 @@ void main() {
         MaterialApp(
           home: HomeScreen(
             externalServicesAccepted: true,
+            initialDestination: _testDestination,
+            currentLocationLoader: _testCurrentLocation,
             busNetworkLoader: _emptyBusNetwork,
           ),
         ),
@@ -34,7 +110,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
 
       expect(find.byType(NavigationBar), findsOneWidget);
-      expect(find.text('เส้นทาง'), findsOneWidget);
+      expect(find.text('ค้นหา'), findsOneWidget);
       expect(find.text('บันทึก'), findsOneWidget);
       expect(find.text('ประวัติ'), findsOneWidget);
       expect(find.text('ข้อมูล'), findsOneWidget);
@@ -67,6 +143,8 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           externalServicesAccepted: true,
+          initialDestination: _testDestination,
+          currentLocationLoader: _testCurrentLocation,
           busNetworkLoader: _emptyBusNetwork,
           privacyController: privacy,
         ),
@@ -114,6 +192,8 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           externalServicesAccepted: true,
+          initialDestination: _testDestination,
+          currentLocationLoader: _testCurrentLocation,
           busNetworkLoader: _emptyBusNetwork,
           roadRouter: _StaticRoadRouter(),
           privacyController: privacy,
@@ -130,7 +210,7 @@ void main() {
     await tester.tap(find.text('ประวัติ'));
     await tester.pumpAndSettle();
     expect(
-      find.textContaining('อนุสาวรีย์ชัยสมรภูมิ → สยามพารากอน'),
+      find.textContaining('ตำแหน่งปัจจุบัน → สยามพารากอน'),
       findsOneWidget,
     );
   });
@@ -147,6 +227,8 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           externalServicesAccepted: true,
+          initialDestination: _testDestination,
+          currentLocationLoader: _testCurrentLocation,
           busNetworkLoader: _emptyBusNetwork,
         ),
       ),
@@ -181,6 +263,8 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           externalServicesAccepted: true,
+          initialDestination: _testDestination,
+          currentLocationLoader: _testCurrentLocation,
           busNetworkLoader: _emptyBusNetwork,
         ),
       ),
@@ -189,7 +273,7 @@ void main() {
 
     expect(find.byKey(const Key('directions-panel')), findsOneWidget);
     expect(find.byKey(const Key('route-bottom-sheet')), findsOneWidget);
-    expect(find.text('วางแผนเส้นทาง'), findsOneWidget);
+    expect(find.text('ค้นหาปลายทาง'), findsOneWidget);
     expect(find.byTooltip('จัดกึ่งกลางเส้นทาง'), findsOneWidget);
   });
 
@@ -203,6 +287,8 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           externalServicesAccepted: true,
+          initialDestination: _testDestination,
+          currentLocationLoader: _testCurrentLocation,
           busNetworkLoader: _emptyBusNetwork,
         ),
       ),
@@ -230,6 +316,8 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           externalServicesAccepted: true,
+          initialDestination: _testDestination,
+          currentLocationLoader: _testCurrentLocation,
           busNetworkLoader: _emptyBusNetwork,
         ),
       ),
@@ -248,45 +336,158 @@ void main() {
   testWidgets('home presents a door-to-door Bangkok journey planner', (
     tester,
   ) async {
-    await tester.pumpWidget(const RotDuamApp());
+    await tester.pumpWidget(
+      RotDuamApp(currentLocationLoader: _testCurrentLocation),
+    );
     await _acceptExternalServices(tester);
+    await _pinDestinationOnMap(tester);
 
-    expect(find.text('รถด่วน'), findsOneWidget);
+    expect(find.text('ค้นหาปลายทาง'), findsOneWidget);
     expect(find.text('ปักจุดบนแผนที่'), findsOneWidget);
     expect(find.text('ขนส่งสาธารณะ'), findsWidgets);
-    expect(find.text('Taxi / เรียกรถ'), findsWidgets);
-    expect(find.text('สยามพารากอน'), findsOneWidget);
-    expect(find.textContaining('แตะแผนที่ค้างไว้'), findsOneWidget);
+    expect(find.text('แท็กซี่มิเตอร์'), findsWidgets);
+    expect(find.text('จุดหมายที่ปัก'), findsOneWidget);
+    expect(find.textContaining('แตะแผนที่เพื่อปักปลายทาง'), findsOneWidget);
     expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
   });
 
-  testWidgets('a long press lets the rider use any map point', (tester) async {
-    await tester.pumpWidget(const RotDuamApp());
-    await _acceptExternalServices(tester);
+  testWidgets('uses the device location as the origin before searching', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          externalServicesAccepted: true,
+          busNetworkLoader: _emptyBusNetwork,
+          currentLocationLoader: () async => const GeoPlace(
+            id: 'current-location',
+            name: 'ตำแหน่งปัจจุบัน',
+            subtitle: '13.75630, 100.50180',
+            latitude: 13.7563,
+            longitude: 100.5018,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _pinDestinationOnMap(tester);
 
+    expect(find.text('ค้นหาปลายทาง'), findsOneWidget);
+    expect(find.text('ตำแหน่งปัจจุบัน'), findsOneWidget);
+    expect(find.text('13.75630, 100.50180'), findsOneWidget);
+    expect(find.byKey(const Key('current-location-progress')), findsNothing);
+  });
+
+  testWidgets('a map tap pins any coordinate as the destination', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          externalServicesAccepted: true,
+          busNetworkLoader: _emptyBusNetwork,
+          currentLocationLoader: _testCurrentLocation,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('destination-search-bar')), findsOneWidget);
+    expect(find.byKey(const Key('directions-panel')), findsNothing);
     final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
-    map.options.onLongPress!(
+    map.options.onTap!(
       const TapPosition(Offset(190, 420), Offset(190, 420)),
       const LatLng(13.7000, 100.5000),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
 
-    expect(find.text('ใช้จุดนี้เป็น…'), findsOneWidget);
-    await tester.tap(find.text('ต้นทาง'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(find.text('จุดบนแผนที่'), findsOneWidget);
+    expect(find.byKey(const Key('destination-search-bar')), findsNothing);
+    expect(find.byKey(const Key('directions-panel')), findsOneWidget);
+    expect(find.byKey(const Key('route-bottom-sheet')), findsOneWidget);
+    expect(find.text('จุดหมายที่ปัก'), findsOneWidget);
     expect(find.textContaining('13.70000'), findsOneWidget);
+    expect(find.text('ใช้จุดนี้เป็น…'), findsNothing);
   });
+
+  testWidgets('location denial keeps a usable fallback and supports retry', (
+    tester,
+  ) async {
+    var attempts = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          externalServicesAccepted: true,
+          busNetworkLoader: _emptyBusNetwork,
+          currentLocationLoader: () async {
+            attempts += 1;
+            if (attempts == 1) {
+              throw const DeviceLocationException(
+                DeviceLocationFailure.permissionDenied,
+              );
+            }
+            return _testCurrentLocation();
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _pinDestinationOnMap(tester);
+
+    expect(find.text('อนุสาวรีย์ชัยสมรภูมิ'), findsOneWidget);
+    expect(find.byKey(const Key('current-location-error')), findsOneWidget);
+    expect(find.textContaining('ไม่ได้รับสิทธิ์ตำแหน่ง'), findsWidgets);
+
+    await tester.tap(find.text('อนุสาวรีย์ชัยสมรภูมิ'));
+    await tester.pumpAndSettle();
+
+    expect(attempts, 2);
+    expect(find.text('ตำแหน่งปัจจุบัน'), findsOneWidget);
+    expect(find.byKey(const Key('current-location-error')), findsNothing);
+  });
+
+  for (final testCase in <(DeviceLocationFailure, String)>[
+    (DeviceLocationFailure.serviceDisabled, 'บริการตำแหน่งปิดอยู่'),
+    (DeviceLocationFailure.permissionDeniedForever, 'ถูกปิดในการตั้งค่าระบบ'),
+    (DeviceLocationFailure.timedOut, 'ไม่ทันเวลา'),
+    (DeviceLocationFailure.unavailable, 'ใช้งานตำแหน่งปัจจุบันไม่ได้'),
+  ]) {
+    testWidgets('location ${testCase.$1.name} exits loading with a fallback', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomeScreen(
+            externalServicesAccepted: true,
+            busNetworkLoader: _emptyBusNetwork,
+            currentLocationLoader: () async {
+              throw DeviceLocationException(testCase.$1);
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _pinDestinationOnMap(tester);
+
+      expect(find.byKey(const Key('current-location-progress')), findsNothing);
+      expect(find.byKey(const Key('current-location-error')), findsOneWidget);
+      expect(find.textContaining(testCase.$2), findsWidgets);
+      final search = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'ค้นหาเส้นทาง'),
+      );
+      expect(search.onPressed, isNotNull);
+    });
+  }
 
   testWidgets('tapping a place opens Bangkok place search with disclosure', (
     tester,
   ) async {
-    await tester.pumpWidget(const RotDuamApp());
+    await tester.pumpWidget(
+      RotDuamApp(currentLocationLoader: _testCurrentLocation),
+    );
     await _acceptExternalServices(tester);
 
-    await tester.tap(find.text('สยามพารากอน'));
+    await tester.tap(find.byKey(const Key('destination-search-bar')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
 
@@ -304,6 +505,8 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           externalServicesAccepted: true,
+          initialDestination: _testDestination,
+          currentLocationLoader: _testCurrentLocation,
           geocoder: geocoder,
           busNetworkLoader: _emptyBusNetwork,
         ),
@@ -352,6 +555,8 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           externalServicesAccepted: true,
+          initialDestination: _testDestination,
+          currentLocationLoader: _testCurrentLocation,
           roadRouter: roadRouter,
           busNetworkLoader: _emptyBusNetwork,
         ),
@@ -361,15 +566,82 @@ void main() {
 
     await tester.tap(find.text('ค้นหาเส้นทาง'));
     await tester.pump();
-    await tester.tap(find.byTooltip('สลับต้นทางและปลายทาง'));
+    final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    map.options.onTap!(
+      const TapPosition(Offset(190, 420), Offset(190, 420)),
+      const LatLng(13.7200, 100.5200),
+    );
     await tester.pump();
 
     roadRouter.complete(_roadRoute(999));
     await tester.pump();
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Taxi / เรียกรถ'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'แท็กซี่มิเตอร์'));
     await tester.pump();
 
     expect(find.text('999 นาที'), findsNothing);
+  });
+
+  testWidgets('origin refresh immediately rejects an in-flight road response', (
+    tester,
+  ) async {
+    final roadRouter = _DeferredRoadRouter();
+    final locationRefresh = Completer<GeoPlace>();
+    final store = MemoryUserDataStore(
+      settings: PrivacySettings.defaults().copyWith(historyEnabled: true),
+    );
+    final privacy = PrivacyController(
+      store: store,
+      telemetry: _RecordingTelemetryClient(),
+      now: () => DateTime.utc(2026, 7, 29),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          externalServicesAccepted: true,
+          initialOrigin: const GeoPlace(
+            id: 'old-current-location',
+            name: 'ตำแหน่งปัจจุบัน',
+            latitude: 13.7649,
+            longitude: 100.5383,
+          ),
+          initialDestination: _testDestination,
+          currentLocationLoader: () => locationRefresh.future,
+          roadRouter: roadRouter,
+          busNetworkLoader: _emptyBusNetwork,
+          privacyController: privacy,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+
+    await tester.tap(find.text('ค้นหาเส้นทาง'));
+    await tester.pump();
+    await tester.tap(find.text('ตำแหน่งปัจจุบัน'));
+    await tester.pump();
+
+    expect(find.byType(ChoiceChip), findsNothing);
+
+    roadRouter.complete(_roadRoute(999));
+    await tester.pump();
+
+    expect(find.text('999 นาที'), findsNothing);
+    expect(privacy.history, isEmpty);
+    expect(store.history, isEmpty);
+
+    locationRefresh.complete(
+      const GeoPlace(
+        id: 'refreshed-current-location',
+        name: 'ตำแหน่งปัจจุบันใหม่',
+        latitude: 13.7800,
+        longitude: 100.5500,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('999 นาที'), findsNothing);
+    expect(privacy.history, isEmpty);
+    expect(store.history, isEmpty);
   });
 
   testWidgets('bus loading preserves accepted road distance and time', (
@@ -381,6 +653,8 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           externalServicesAccepted: true,
+          initialDestination: _testDestination,
+          currentLocationLoader: _testCurrentLocation,
           roadRouter: roadRouter,
           busNetworkLoader: () => busLoad.future,
         ),
@@ -392,13 +666,13 @@ void main() {
     await tester.pump();
     roadRouter.complete(_roadRoute(777));
     await tester.pump();
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Taxi / เรียกรถ'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'แท็กซี่มิเตอร์'));
     await tester.pump();
     expect(find.text('777 นาที'), findsWidgets);
 
     busLoad.complete(BusNetwork(stops: const {}, routes: const {}));
     await tester.pump();
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Taxi / เรียกรถ'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'แท็กซี่มิเตอร์'));
     await tester.pump();
     expect(find.text('777 นาที'), findsWidgets);
   });
@@ -411,6 +685,8 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           externalServicesAccepted: true,
+          initialDestination: _testDestination,
+          currentLocationLoader: _testCurrentLocation,
           roadRouter: roadRouter,
           busNetworkLoader: _emptyBusNetwork,
         ),
@@ -431,6 +707,8 @@ void main() {
       MaterialApp(
         home: HomeScreen(
           externalServicesAccepted: true,
+          initialDestination: _testDestination,
+          currentLocationLoader: _testCurrentLocation,
           busNetworkLoader: () => Future<BusNetwork>.error(
             const FormatException('broken bus asset'),
           ),
@@ -443,10 +721,7 @@ void main() {
     expect(find.textContaining('โหลดข้อมูลรถเมล์ไม่สำเร็จ'), findsOneWidget);
   });
 
-  testWidgets('provider copies only the selected taxi leg endpoints', (
-    tester,
-  ) async {
-    String? copiedTrip;
+  testWidgets('taxi leg shows its dynamic metered fare', (tester) async {
     const airport = GeoPlace(
       id: 'airport',
       name: 'Airport edge',
@@ -465,20 +740,20 @@ void main() {
           externalServicesAccepted: true,
           initialOrigin: airport,
           initialDestination: destination,
-          providerLauncher: (_) async => false,
-          clipboardWriter: (text) async => copiedTrip = text,
+          roadRouter: _StaticRoadRouter(),
           busNetworkLoader: _emptyBusNetwork,
         ),
       ),
     );
     await tester.pump(const Duration(milliseconds: 350));
-    await tester.tap(find.widgetWithText(ChoiceChip, 'ขนส่งสาธารณะ'));
-    await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Grab').first);
-    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'ค้นหาเส้นทาง'));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'แท็กซี่มิเตอร์'));
+    await tester.pump(const Duration(milliseconds: 250));
 
-    expect(copiedTrip, contains('13.690000,100.750000'));
-    expect(copiedTrip, isNot(contains('13.746300,100.534700')));
+    final expectedFare = BangkokTaxiFare.estimate(distanceKm: 4.2);
+    expect(find.text('ค่าแท็กซี่ช่วงนี้ประมาณ ฿$expectedFare'), findsOneWidget);
+    expect(find.text('4.2 กม. • 24 นาที'), findsOneWidget);
   });
 }
 
@@ -490,6 +765,35 @@ Future<void> _acceptExternalServices(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 1));
   expect(find.byType(TileLayer), findsOneWidget);
 }
+
+Future<void> _pinDestinationOnMap(
+  WidgetTester tester, {
+  LatLng point = const LatLng(13.7000, 100.5000),
+}) async {
+  final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+  map.options.onTap!(
+    const TapPosition(Offset(190, 420), Offset(190, 420)),
+    point,
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
+}
+
+const _testDestination = GeoPlace(
+  id: 'siam-test-destination',
+  name: 'สยามพารากอน',
+  subtitle: 'ปทุมวัน กรุงเทพมหานคร',
+  latitude: 13.7463,
+  longitude: 100.5347,
+);
+
+Future<GeoPlace> _testCurrentLocation() async => const GeoPlace(
+  id: 'current-location',
+  name: 'ตำแหน่งปัจจุบัน',
+  subtitle: '13.76490, 100.53830',
+  latitude: 13.7649,
+  longitude: 100.5383,
+);
 
 Future<BusNetwork> _emptyBusNetwork() async =>
     BusNetwork(stops: const {}, routes: const {});
@@ -515,6 +819,21 @@ class _DeferredGeocoder extends NominatimService {
   void complete(String query, List<GeoPlace> results) {
     _requests[query]!.complete(results);
   }
+}
+
+class _StaticGeocoder extends NominatimService {
+  _StaticGeocoder() : super(minimumInterval: Duration.zero);
+
+  @override
+  Future<List<GeoPlace>> search(String query) async => const [
+    GeoPlace(
+      id: 'search-destination',
+      name: 'ปลายทางทดสอบ',
+      subtitle: 'กรุงเทพมหานคร',
+      latitude: 13.745,
+      longitude: 100.535,
+    ),
+  ];
 }
 
 class _DeferredRoadRouter extends OsrmService {
