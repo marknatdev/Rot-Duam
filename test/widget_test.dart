@@ -11,8 +11,164 @@ import 'package:rot_duam/domain/journey.dart';
 import 'package:rot_duam/presentation/home_screen.dart';
 import 'package:rot_duam/services/nominatim_service.dart';
 import 'package:rot_duam/services/osrm_service.dart';
+import 'package:rot_duam/services/privacy_controller.dart';
+import 'package:rot_duam/services/user_data_store.dart';
 
 void main() {
+  testWidgets(
+    'bottom tab bar groups route saved history and privacy features',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomeScreen(
+            externalServicesAccepted: true,
+            busNetworkLoader: _emptyBusNetwork,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.text('เส้นทาง'), findsOneWidget);
+      expect(find.text('บันทึก'), findsOneWidget);
+      expect(find.text('ประวัติ'), findsOneWidget);
+      expect(find.text('ข้อมูล'), findsOneWidget);
+
+      await tester.tap(find.text('บันทึก'));
+      await tester.pump();
+      expect(find.text('เส้นทางที่บันทึก'), findsOneWidget);
+
+      await tester.tap(find.text('ข้อมูล'));
+      await tester.pump();
+      expect(find.text('ศูนย์ความเป็นส่วนตัว'), findsOneWidget);
+    },
+  );
+
+  testWidgets('privacy center asks separate informed consent for telemetry', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final telemetry = _RecordingTelemetryClient();
+    final privacy = PrivacyController(
+      store: MemoryUserDataStore(),
+      telemetry: telemetry,
+      now: () => DateTime.utc(2026, 7, 28),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          externalServicesAccepted: true,
+          busNetworkLoader: _emptyBusNetwork,
+          privacyController: privacy,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ข้อมูล'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('analytics-consent-switch')), findsOneWidget);
+    expect(find.byKey(const Key('history-consent-switch')), findsOneWidget);
+    expect(find.byKey(const Key('favorites-consent-switch')), findsOneWidget);
+    expect(find.textContaining('Firebase Analytics'), findsOneWidget);
+    expect(find.textContaining('พิกัด'), findsWidgets);
+
+    await tester.tap(find.byKey(const Key('analytics-consent-switch')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('อนุญาตสถิติการใช้งาน'), findsOneWidget);
+    expect(find.textContaining('IP'), findsWidgets);
+    expect(find.textContaining('2 เดือน'), findsOneWidget);
+    expect(find.text('อนุญาตเฉพาะวัตถุประสงค์นี้'), findsOneWidget);
+
+    await tester.tap(find.text('อนุญาตเฉพาะวัตถุประสงค์นี้'));
+    await tester.pumpAndSettle();
+
+    expect(privacy.settings.analyticsEnabled, isTrue);
+    expect(telemetry.enabledChanges, [false, true]);
+    expect(privacy.settings.historyEnabled, isFalse);
+    expect(privacy.settings.favoritesEnabled, isFalse);
+  });
+
+  testWidgets('accepted history purpose records a route only on search', (
+    tester,
+  ) async {
+    final store = MemoryUserDataStore(
+      settings: PrivacySettings.defaults().copyWith(historyEnabled: true),
+    );
+    final privacy = PrivacyController(
+      store: store,
+      telemetry: _RecordingTelemetryClient(),
+      now: () => DateTime.utc(2026, 7, 28),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          externalServicesAccepted: true,
+          busNetworkLoader: _emptyBusNetwork,
+          roadRouter: _StaticRoadRouter(),
+          privacyController: privacy,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(privacy.history, isEmpty);
+    await tester.tap(find.text('ค้นหาเส้นทาง'));
+    await tester.pumpAndSettle();
+
+    expect(privacy.history, hasLength(1));
+    await tester.tap(find.text('ประวัติ'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('อนุสาวรีย์ชัยสมรภูมิ → สยามพารากอน'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('results sheet can be dragged down to minimize the map overlay', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          externalServicesAccepted: true,
+          busNetworkLoader: _emptyBusNetwork,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+
+    final sheet = find.byKey(const Key('route-bottom-sheet'));
+    final expandedHeight = tester.getSize(sheet).height;
+    await tester.drag(sheet, const Offset(0, 240));
+    await tester.pumpAndSettle();
+
+    final minimizedHeight = tester.getSize(sheet).height;
+    expect(minimizedHeight, lessThan(expandedHeight - 100));
+    expect(find.text('ปัดขึ้นเพื่อดูรายละเอียด'), findsOneWidget);
+
+    await tester.drag(sheet, const Offset(0, -320));
+    await tester.pumpAndSettle();
+
+    expect(tester.getSize(sheet).height, greaterThan(minimizedHeight + 100));
+    expect(find.text('ปัดขึ้นเพื่อดูรายละเอียด'), findsNothing);
+  });
+
   testWidgets('home uses a compact map-first directions layout', (
     tester,
   ) async {
@@ -59,6 +215,34 @@ void main() {
     final routes = tester.getRect(find.byKey(const Key('route-bottom-sheet')));
     expect(directions.bottom, lessThanOrEqualTo(routes.top));
     expect(find.byTooltip('จัดกึ่งกลางเส้นทาง'), findsNothing);
+    expect(find.text('ปัดขึ้นเพื่อดูรายละเอียด'), findsOneWidget);
+  });
+
+  testWidgets('landscape viewport keeps route panels separated', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          externalServicesAccepted: true,
+          busNetworkLoader: _emptyBusNetwork,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+
+    final directions = tester.getRect(
+      find.byKey(const Key('directions-panel')),
+    );
+    final routes = tester.getRect(find.byKey(const Key('route-bottom-sheet')));
+    expect(directions.bottom, lessThanOrEqualTo(routes.top));
+    expect(find.byTooltip('จัดกึ่งกลางเส้นทาง'), findsNothing);
+    expect(find.text('ปัดขึ้นเพื่อดูรายละเอียด'), findsOneWidget);
   });
 
   testWidgets('home presents a door-to-door Bangkok journey planner', (
@@ -341,4 +525,27 @@ class _DeferredRoadRouter extends OsrmService {
       _response.future;
 
   void complete(RoadRoute? road) => _response.complete(road);
+}
+
+class _StaticRoadRouter extends OsrmService {
+  @override
+  Future<RoadRoute?> drivingRoute(
+    GeoPlace origin,
+    GeoPlace destination,
+  ) async => _roadRoute(24);
+}
+
+class _RecordingTelemetryClient implements TelemetryClient {
+  final List<bool> enabledChanges = [];
+
+  @override
+  Future<void> logEvent(String name, Map<String, Object> parameters) async {}
+
+  @override
+  Future<void> resetAnalyticsData() async {}
+
+  @override
+  Future<void> setCollectionEnabled(bool enabled) async {
+    enabledChanges.add(enabled);
+  }
 }
