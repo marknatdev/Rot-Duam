@@ -1,7 +1,7 @@
 name: rot_duam
 description: "Rot Duam — door-to-door Bangkok multimodal journey planner"
 publish_to: "none"
-version: 2.1.0+3
+version: 2.2.0+4
 
 environment:
   sdk: ^3.11.5
@@ -14,6 +14,9 @@ dependencies:
   latlong2: ^0.9.1
   http: ^1.5.0
   url_launcher: ^6.3.2
+  shared_preferences: ^2.5.5
+  firebase_core: ^4.12.1
+  firebase_analytics: ^12.4.5
 
 dev_dependencies:
   flutter_test:

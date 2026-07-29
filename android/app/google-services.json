@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "562303097",
+    "project_id": "rot-duam-marknatdev",
+    "storage_bucket": "rot-duam-marknatdev.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:562303097:android:56bf43c79e1bd0844c04a8",
+        "android_client_info": {
+          "package_name": "com.rotduam.rot_duam"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCYdu57j2sbAdsj2pNjWJ9Z-fkrY4fuagI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

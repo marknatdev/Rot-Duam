@@ -11,9 +11,12 @@ import '../domain/journey.dart';
 import '../domain/models.dart';
 import '../domain/multimodal_planner.dart';
 import '../services/journey_request_coordinator.dart';
+import '../services/firebase_telemetry_client.dart';
 import '../services/nominatim_service.dart';
 import '../services/osrm_service.dart';
+import '../services/privacy_controller.dart';
 import '../services/ride_hailing_links.dart';
+import '../services/user_data_store.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -26,6 +29,7 @@ class HomeScreen extends StatefulWidget {
     this.initialDestination,
     this.providerLauncher,
     this.clipboardWriter,
+    this.privacyController,
   });
 
   final NominatimService? geocoder;
@@ -36,6 +40,7 @@ class HomeScreen extends StatefulWidget {
   final GeoPlace? initialDestination;
   final Future<bool> Function(Uri uri)? providerLauncher;
   final Future<void> Function(String text)? clipboardWriter;
+  final PrivacyController? privacyController;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -49,6 +54,8 @@ class _HomeScreenState extends State<HomeScreen> {
   late final OsrmService _roadRouter;
   late final TransitNetwork _railNetwork;
   late MultimodalPlanner _planner;
+  late final PrivacyController _privacyController;
+  late final Future<void> _privacyReady;
 
   late GeoPlace _origin;
   late GeoPlace _destination;
@@ -56,9 +63,14 @@ class _HomeScreenState extends State<HomeScreen> {
   int _selectedIndex = 0;
   bool _loadingBus = true;
   bool _planning = false;
+  bool _sheetMinimized = false;
+  bool _sheetViewportInitialized = false;
+  int _tabIndex = 0;
   late bool _externalServicesAccepted;
   String? _error;
   String? _busError;
+  bool _privacyLoading = true;
+  String? _privacyError;
 
   JourneyPlan? get _selectedPlan => _plans.isEmpty
       ? null
@@ -95,13 +107,206 @@ class _HomeScreenState extends State<HomeScreen> {
     _roadRouter = widget.roadRouter ?? OsrmService();
     _railNetwork = BangkokNetwork.create();
     _planner = MultimodalPlanner(_railNetwork);
+    _privacyController =
+        widget.privacyController ??
+        PrivacyController(
+          store: SharedPreferencesUserDataStore(),
+          telemetry: FirebaseTelemetryClient(),
+        );
     _plans = _planner.plan(_origin, _destination);
+    _privacyReady = _loadPrivacy();
     _loadBusNetwork();
     if (!_externalServicesAccepted) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _confirmExternalServices();
       });
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_sheetViewportInitialized) return;
+    final viewport = MediaQuery.sizeOf(context);
+    _sheetMinimized =
+        viewport.height < 500 ||
+        (viewport.height < 700 && viewport.width < 500);
+    _sheetViewportInitialized = true;
+  }
+
+  Future<void> _loadPrivacy() async {
+    try {
+      await _privacyController.initialize();
+      if (!mounted) return;
+      setState(() {
+        _privacyLoading = false;
+        _privacyError = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _privacyLoading = false;
+        _privacyError =
+            'โหลดการตั้งค่าความเป็นส่วนตัวไม่สำเร็จ การเก็บข้อมูลเสริมถูกปิดไว้';
+      });
+    }
+  }
+
+  Future<bool> _confirmPurpose({
+    required String title,
+    required String details,
+  }) async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(child: Text(details)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('ไม่อนุญาต'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('อนุญาตเฉพาะวัตถุประสงค์นี้'),
+          ),
+        ],
+      ),
+    );
+    return accepted == true;
+  }
+
+  Future<void> _updateAnalyticsConsent(bool enabled) async {
+    await _privacyReady;
+    if (enabled &&
+        !await _confirmPurpose(
+          title: 'อนุญาตสถิติการใช้งาน',
+          details:
+              'วัตถุประสงค์: ช่วยนักพัฒนาวัดว่าฟีเจอร์ประเภทใดถูกใช้งานและปรับปรุงความเสถียร\n\n'
+              'ผู้รับข้อมูล: Google Firebase Analytics ในนามของผู้ดูแล Rot Duam ข้อมูลอาจรวม event การใช้งาน รุ่นแอป ประเภทอุปกรณ์ ประเทศโดยประมาณ และ IP ระหว่างส่งข้อมูล Google อาจใช้ app-instance identifier\n\n'
+              'Rot Duam ไม่ส่งชื่อสถานที่ ข้อความค้นหา พิกัดต้นทาง–ปลายทาง ประวัติเส้นทาง ชื่อ อีเมล หมายเลขโทรศัพท์ หรือ user ID ใน custom analytics events และปิดข้อมูลโฆษณา/การปรับโฆษณาเฉพาะบุคคล\n\n'
+              'ระยะเวลา: ตั้งค่า Firebase/GA4 สำหรับข้อมูลระดับผู้ใช้และ event ไว้ที่ค่าเริ่มต้น 2 เดือน รายงานสถิติรวมอาจคงอยู่นานกว่า คุณถอนความยินยอมได้ทุกเมื่อจากหน้านี้ การถอนจะหยุดการเก็บครั้งถัดไปและรีเซ็ต analytics identifier บนอุปกรณ์',
+        )) {
+      return;
+    }
+    await _runPrivacyChange(
+      () => _privacyController.updateAnalyticsConsent(enabled),
+    );
+  }
+
+  Future<void> _updateHistoryConsent(bool enabled) async {
+    await _privacyReady;
+    if (enabled &&
+        !await _confirmPurpose(
+          title: 'อนุญาตประวัติการเดินทาง',
+          details:
+              'วัตถุประสงค์: แสดงเส้นทางที่คำนวณล่าสุดให้คุณกลับมาดูได้\n\nข้อมูล: ชื่อและพิกัดต้นทาง–ปลายทาง เวลาเดินทาง ค่าโดยสาร และวันที่บันทึก เก็บเฉพาะบนอุปกรณ์นี้ ไม่ส่งให้นักพัฒนาหรือ Firebase\n\nระยะเวลา: 90 วัน สูงสุด 100 รายการ คุณถอนความยินยอมเพื่อหยุดบันทึกรายการใหม่ และลบข้อมูลเดิมได้แยกจากปุ่มลบข้อมูลทั้งหมด',
+        )) {
+      return;
+    }
+    await _runPrivacyChange(
+      () => _privacyController.updateHistoryConsent(enabled),
+    );
+  }
+
+  Future<void> _updateFavoritesConsent(bool enabled) async {
+    await _privacyReady;
+    if (enabled &&
+        !await _confirmPurpose(
+          title: 'อนุญาตเส้นทางที่บันทึก',
+          details:
+              'วัตถุประสงค์: เก็บเส้นทางที่คุณกดบันทึกเพื่อเปิดดูภายหลัง\n\nข้อมูล: ชื่อและพิกัดต้นทาง–ปลายทาง เวลาเดินทาง ค่าโดยสาร และวันที่บันทึก เก็บเฉพาะบนอุปกรณ์นี้ ไม่ส่งให้นักพัฒนาหรือ Firebase\n\nระยะเวลา: จนกว่าคุณจะลบ สูงสุด 50 รายการ คุณถอนความยินยอมเพื่อหยุดบันทึกเพิ่ม และลบข้อมูลเดิมได้จากหน้านี้',
+        )) {
+      return;
+    }
+    await _runPrivacyChange(
+      () => _privacyController.updateFavoritesConsent(enabled),
+    );
+  }
+
+  Future<void> _runPrivacyChange(Future<void> Function() change) async {
+    if (mounted) setState(() => _privacyLoading = true);
+    try {
+      await change();
+      if (!mounted) return;
+      setState(() {
+        _privacyLoading = false;
+        _privacyError = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _privacyLoading = false;
+        _privacyError = 'บันทึกการตั้งค่าความเป็นส่วนตัวไม่สำเร็จ';
+      });
+    }
+  }
+
+  Future<void> _exportLocalData() async {
+    await _privacyReady;
+    await Clipboard.setData(
+      ClipboardData(text: _privacyController.exportJson()),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('คัดลอกข้อมูลในเครื่องเป็น JSON แล้ว')),
+    );
+  }
+
+  Future<void> _deleteAllLocalData() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('ลบข้อมูลในเครื่องทั้งหมด?'),
+        content: const Text(
+          'ประวัติและเส้นทางที่บันทึกจะถูกลบถาวร การตั้งค่าความยินยอมจะยังอยู่และเปลี่ยนได้จากสวิตช์',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('ยกเลิก'),
+          ),
+          FilledButton.tonal(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('ลบข้อมูล'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _runPrivacyChange(_privacyController.deleteAllLocalData);
+  }
+
+  Future<void> _saveSelectedFavorite() async {
+    await _privacyReady;
+    if (!_privacyController.settings.favoritesEnabled) {
+      await _updateFavoritesConsent(true);
+    }
+    final plan = _selectedPlan;
+    if (plan == null || !_privacyController.settings.favoritesEnabled) return;
+    final saved = await _privacyController.saveFavorite(plan);
+    if (!mounted || !saved) return;
+    setState(() {});
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('บันทึกเส้นทางบนอุปกรณ์แล้ว')));
+  }
+
+  void _openStoredRoute(StoredRoute route) {
+    setState(() {
+      _origin = route.origin;
+      _destination = route.destination;
+      _tabIndex = 0;
+      _replanLocal();
+    });
+  }
+
+  Future<void> _deleteStoredRoute(
+    StoredRoute route, {
+    required bool favorite,
+  }) async {
+    await _privacyController.deleteRoute(route.id, favorite: favorite);
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadBusNetwork() async {
@@ -223,6 +428,20 @@ class _HomeScreenState extends State<HomeScreen> {
       _error = error;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _fitSelectedPlan());
+    if (plans.isNotEmpty) {
+      await _privacyReady;
+      try {
+        await _privacyController.recordPlannedJourney(
+          plans.first,
+          alternativeCount: plans.length,
+        );
+        if (mounted) setState(() {});
+      } catch (_) {
+        if (mounted) {
+          setState(() => _privacyError = 'บันทึกข้อมูลการเดินทางไม่สำเร็จ');
+        }
+      }
+    }
   }
 
   List<JourneyPlan> _planWithRoad(RoadRoute? road) => _planner.plan(
@@ -343,95 +562,534 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final viewportHeight = MediaQuery.sizeOf(context).height;
+    final viewport = MediaQuery.sizeOf(context);
+    final viewportHeight = viewport.height;
+    final compactViewport =
+        viewportHeight < 500 || (viewportHeight < 700 && viewport.width < 500);
     final routeSheetHeight = (viewportHeight * 0.40)
         .clamp(240.0, 336.0)
         .toDouble();
-    final showMapControl = viewportHeight >= 700;
-    return Scaffold(
-      body: Stack(
-        children: [
-          _JourneyMap(
-            controller: _mapController,
-            showBaseMap: _externalServicesAccepted,
-            railNetwork: _railNetwork,
-            plan: _selectedPlan,
-            origin: _origin,
-            destination: _destination,
-            onLongPress: _pinPoint,
+    final reservedSheetHeight = compactViewport ? 84.0 : routeSheetHeight;
+    final estimatedBodyHeight = (viewportHeight - 80).clamp(
+      1.0,
+      double.infinity,
+    );
+    final initialSheetSize = (reservedSheetHeight / estimatedBodyHeight)
+        .clamp(0.14, 0.52)
+        .toDouble();
+    final showMapControl = !compactViewport;
+    final routeView = Stack(
+      children: [
+        _JourneyMap(
+          controller: _mapController,
+          showBaseMap: _externalServicesAccepted,
+          railNetwork: _railNetwork,
+          plan: _selectedPlan,
+          origin: _origin,
+          destination: _destination,
+          onLongPress: _pinPoint,
+        ),
+        if (_externalServicesAccepted)
+          Positioned(
+            right: 10,
+            bottom: reservedSheetHeight + 2,
+            child: const _MapAttribution(),
           ),
-          if (_externalServicesAccepted)
-            Positioned(
-              right: 10,
-              bottom: routeSheetHeight + 2,
-              child: const _MapAttribution(),
-            ),
-          if (showMapControl)
-            Positioned(
-              right: 12,
-              bottom: routeSheetHeight + 40,
-              child: SafeArea(
-                top: false,
-                child: Material(
-                  color: Colors.white,
-                  elevation: 3,
-                  shadowColor: const Color(0x40000000),
-                  shape: const CircleBorder(),
-                  child: IconButton(
-                    tooltip: 'จัดกึ่งกลางเส้นทาง',
-                    onPressed: _fitSelectedPlan,
-                    icon: const Icon(Icons.my_location_rounded),
-                    color: const Color(0xFF3C4043),
-                  ),
-                ),
-              ),
-            ),
-          SafeArea(
-            bottom: false,
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 600),
-                  child: _SearchCard(
-                    origin: _origin,
-                    destination: _destination,
-                    planning: _planning,
-                    onOriginTap: () => _choosePlace(origin: true),
-                    onDestinationTap: () => _choosePlace(origin: false),
-                    onSwap: _swap,
-                    onSearch: _calculateRoute,
-                  ),
+        if (showMapControl)
+          Positioned(
+            right: 12,
+            bottom: reservedSheetHeight + 40,
+            child: SafeArea(
+              top: false,
+              child: Material(
+                color: Colors.white,
+                elevation: 3,
+                shadowColor: const Color(0x40000000),
+                shape: const CircleBorder(),
+                child: IconButton(
+                  tooltip: 'จัดกึ่งกลางเส้นทาง',
+                  onPressed: _fitSelectedPlan,
+                  icon: const Icon(Icons.my_location_rounded),
+                  color: const Color(0xFF3C4043),
                 ),
               ),
             ),
           ),
-          SafeArea(
-            top: false,
-            child: Align(
+        SafeArea(
+          bottom: false,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: _SearchCard(
+                  origin: _origin,
+                  destination: _destination,
+                  planning: _planning,
+                  compact: compactViewport,
+                  onOriginTap: () => _choosePlace(origin: true),
+                  onDestinationTap: () => _choosePlace(origin: false),
+                  onSwap: _swap,
+                  onSearch: _calculateRoute,
+                ),
+              ),
+            ),
+          ),
+        ),
+        NotificationListener<DraggableScrollableNotification>(
+          onNotification: (notification) {
+            final minimized = notification.extent <= 0.20;
+            if (minimized != _sheetMinimized) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && minimized != _sheetMinimized) {
+                  setState(() => _sheetMinimized = minimized);
+                }
+              });
+            }
+            return false;
+          },
+          child: DraggableScrollableSheet(
+            initialChildSize: initialSheetSize,
+            minChildSize: 0.12,
+            maxChildSize: 0.72,
+            snap: true,
+            snapSizes: [0.12, initialSheetSize, 0.72],
+            builder: (context, scrollController) => Align(
               alignment: Alignment.bottomCenter,
-              child: Padding(
-                padding: EdgeInsets.zero,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 600),
-                  child: _JourneyCard(
-                    maxHeight: routeSheetHeight,
-                    plans: _plans,
-                    selectedIndex: _selectedIndex,
-                    loadingBus: _loadingBus,
-                    error: _visibleError,
-                    onSelected: _selectPlan,
-                    onProviderTap: _openProvider,
-                  ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: _JourneyCard(
+                  scrollController: scrollController,
+                  minimized: _sheetMinimized,
+                  plans: _plans,
+                  selectedIndex: _selectedIndex,
+                  loadingBus: _loadingBus,
+                  error: _visibleError,
+                  onSelected: _selectPlan,
+                  onProviderTap: _openProvider,
                 ),
               ),
             ),
+          ),
+        ),
+      ],
+    );
+    return Scaffold(
+      body: IndexedStack(
+        index: _tabIndex,
+        children: [
+          routeView,
+          _StoredRoutesPage(
+            title: 'เส้นทางที่บันทึก',
+            description: 'เก็บในอุปกรณ์จนกว่าคุณจะลบ สูงสุด 50 รายการ',
+            icon: Icons.bookmark_outline_rounded,
+            routes: _privacyController.favorites,
+            loading: _privacyLoading,
+            actionLabel: 'บันทึกเส้นทางปัจจุบัน',
+            onAction: _saveSelectedFavorite,
+            onOpen: _openStoredRoute,
+            onDelete: (route) => _deleteStoredRoute(route, favorite: true),
+          ),
+          _StoredRoutesPage(
+            title: 'ประวัติการเดินทาง',
+            description: 'เก็บในอุปกรณ์ 90 วัน สูงสุด 100 รายการ',
+            icon: Icons.history_rounded,
+            routes: _privacyController.history,
+            loading: _privacyLoading,
+            onOpen: _openStoredRoute,
+            onDelete: (route) => _deleteStoredRoute(route, favorite: false),
+          ),
+          _PrivacyPage(
+            settings: _privacyController.settings,
+            loading: _privacyLoading,
+            error: _privacyError,
+            onAnalyticsChanged: _updateAnalyticsConsent,
+            onHistoryChanged: _updateHistoryConsent,
+            onFavoritesChanged: _updateFavoritesConsent,
+            onExport: _exportLocalData,
+            onDeleteAll: _deleteAllLocalData,
+            onOpenLink: _openExternalInfo,
+          ),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tabIndex,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        onDestinationSelected: (index) => setState(() => _tabIndex = index),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.directions_outlined),
+            selectedIcon: Icon(Icons.directions_rounded),
+            label: 'เส้นทาง',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.bookmark_outline_rounded),
+            selectedIcon: Icon(Icons.bookmark_rounded),
+            label: 'บันทึก',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.history_rounded),
+            label: 'ประวัติ',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.privacy_tip_outlined),
+            selectedIcon: Icon(Icons.privacy_tip_rounded),
+            label: 'ข้อมูล',
           ),
         ],
       ),
     );
   }
+}
+
+class _StoredRoutesPage extends StatelessWidget {
+  const _StoredRoutesPage({
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.routes,
+    required this.loading,
+    required this.onOpen,
+    required this.onDelete,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+  final List<StoredRoute> routes;
+  final bool loading;
+  final String? actionLabel;
+  final Future<void> Function()? onAction;
+  final ValueChanged<StoredRoute> onOpen;
+  final Future<void> Function(StoredRoute) onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(icon, size: 30, color: const Color(0xFF1A73E8)),
+                  const SizedBox(height: 12),
+                  Text(title, style: Theme.of(context).textTheme.headlineSmall),
+                  const SizedBox(height: 4),
+                  Text(
+                    description,
+                    style: const TextStyle(color: Color(0xFF5F6368)),
+                  ),
+                  if (actionLabel != null && onAction != null) ...[
+                    const SizedBox(height: 14),
+                    FilledButton.icon(
+                      onPressed: loading ? null : onAction,
+                      icon: const Icon(Icons.add_rounded),
+                      label: Text(actionLabel!),
+                    ),
+                  ],
+                  if (loading) ...[
+                    const SizedBox(height: 14),
+                    const LinearProgressIndicator(value: 0.35),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (!loading && routes.isEmpty)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Text(
+                    'ยังไม่มีรายการ\nเปิดการจัดเก็บจากแท็บข้อมูลเมื่อคุณพร้อม',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Color(0xFF5F6368)),
+                  ),
+                ),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
+              sliver: SliverList.separated(
+                itemCount: routes.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 6),
+                itemBuilder: (context, index) {
+                  final route = routes[index];
+                  return Card(
+                    elevation: 0,
+                    color: const Color(0xFFF8F9FA),
+                    child: ListTile(
+                      onTap: () => onOpen(route),
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFFE8F0FE),
+                        child: Icon(
+                          Icons.route_rounded,
+                          color: Color(0xFF1A73E8),
+                        ),
+                      ),
+                      title: Text(
+                        '${route.origin.name} → ${route.destination.name}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        '${route.totalMinutes} นาที • ${route.totalFare == 0 ? 'ฟรี' : 'ประมาณ ฿${route.totalFare}'} • ${_dateLabel(route.createdAt)}',
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'ลบรายการ',
+                        onPressed: () => onDelete(route),
+                        icon: const Icon(Icons.delete_outline_rounded),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static String _dateLabel(DateTime value) =>
+      '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
+}
+
+class _PrivacyPage extends StatelessWidget {
+  const _PrivacyPage({
+    required this.settings,
+    required this.loading,
+    required this.error,
+    required this.onAnalyticsChanged,
+    required this.onHistoryChanged,
+    required this.onFavoritesChanged,
+    required this.onExport,
+    required this.onDeleteAll,
+    required this.onOpenLink,
+  });
+
+  final PrivacySettings settings;
+  final bool loading;
+  final String? error;
+  final Future<void> Function(bool) onAnalyticsChanged;
+  final Future<void> Function(bool) onHistoryChanged;
+  final Future<void> Function(bool) onFavoritesChanged;
+  final Future<void> Function() onExport;
+  final Future<void> Function() onDeleteAll;
+  final Future<void> Function(Uri) onOpenLink;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+        children: [
+          const Icon(
+            Icons.privacy_tip_outlined,
+            size: 30,
+            color: Color(0xFF1A73E8),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'ศูนย์ความเป็นส่วนตัว',
+            style: Theme.of(context).textTheme.headlineSmall,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'การเก็บข้อมูลเสริมปิดเป็นค่าเริ่มต้น เลือกอนุญาตแยกแต่ละวัตถุประสงค์ได้ การปฏิเสธไม่กระทบการวางแผนเส้นทาง',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Color(0xFF5F6368)),
+          ),
+          if (loading) ...[
+            const SizedBox(height: 14),
+            const LinearProgressIndicator(value: 0.35),
+          ],
+          if (error != null) ...[
+            const SizedBox(height: 12),
+            _PrivacyMessage(text: error!),
+          ],
+          const SizedBox(height: 16),
+          _PrivacySection(
+            title: 'ส่งให้นักพัฒนา',
+            children: [
+              SwitchListTile(
+                key: const Key('analytics-consent-switch'),
+                value: settings.analyticsEnabled,
+                onChanged: loading ? null : onAnalyticsChanged,
+                title: const Text('สถิติการใช้งานแบบไม่ผูกบัญชี'),
+                subtitle: const Text(
+                  'Firebase Analytics: event การใช้ฟีเจอร์และข้อมูลอุปกรณ์ ไม่ส่งชื่อสถานที่ ข้อความค้นหา หรือพิกัดการเดินทาง',
+                ),
+                secondary: const Icon(Icons.insights_outlined),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Text(
+                  'หมายเหตุ: ไม่ใช่ข้อมูลนิรนามโดยสมบูรณ์ เพราะ Google อาจประมวลผล IP และ app-instance identifier ระหว่างให้บริการ',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF5F6368)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _PrivacySection(
+            title: 'เก็บเฉพาะในอุปกรณ์',
+            children: [
+              SwitchListTile(
+                key: const Key('history-consent-switch'),
+                value: settings.historyEnabled,
+                onChanged: loading ? null : onHistoryChanged,
+                title: const Text('ประวัติการเดินทาง'),
+                subtitle: const Text(
+                  'พิกัดและสรุปเส้นทาง • 90 วัน • สูงสุด 100 รายการ',
+                ),
+                secondary: const Icon(Icons.history_rounded),
+              ),
+              SwitchListTile(
+                key: const Key('favorites-consent-switch'),
+                value: settings.favoritesEnabled,
+                onChanged: loading ? null : onFavoritesChanged,
+                title: const Text('เส้นทางที่บันทึก'),
+                subtitle: const Text('เก็บจนกว่าคุณจะลบ • สูงสุด 50 รายการ'),
+                secondary: const Icon(Icons.bookmark_outline_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _PrivacySection(
+            title: 'สิทธิและการควบคุม',
+            children: [
+              ListTile(
+                leading: const Icon(Icons.data_object_rounded),
+                title: const Text('ส่งออกข้อมูลในเครื่อง'),
+                subtitle: const Text(
+                  'คัดลอก consent, ประวัติ และรายการบันทึกเป็น JSON',
+                ),
+                onTap: loading ? null : onExport,
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.delete_forever_outlined,
+                  color: Color(0xFFB3261E),
+                ),
+                title: const Text('ลบข้อมูลในเครื่องทั้งหมด'),
+                subtitle: const Text('ลบประวัติและเส้นทางที่บันทึกทันที'),
+                onTap: loading ? null : onDeleteAll,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _PrivacySection(
+            title: 'รายละเอียดการประมวลผล',
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text(
+                  'ฐานการประมวลผลของข้อมูลเสริม: ความยินยอมที่ให้แยกตามวัตถุประสงค์ ถอนง่ายจากสวิตช์นี้ บริการ OSM/Nominatim/OSRM ใช้ disclosure แยกต่างหาก ข้อมูลไม่ถูกขาย และไม่มีโฆษณาเฉพาะบุคคล\n\nผู้ควบคุมโครงการ: Rot Duam / marknatdev ติดต่อหรือยื่นคำขอเกี่ยวกับข้อมูลผ่าน GitHub Issues ก่อนใช้งานจริงควรให้ผู้เชี่ยวชาญตรวจประกาศนี้ตามเขตอำนาจและนโยบายร้านแอป',
+                  style: TextStyle(fontSize: 13, height: 1.45),
+                ),
+              ),
+              Wrap(
+                spacing: 4,
+                children: [
+                  TextButton(
+                    onPressed: () =>
+                        onOpenLink(Uri.parse('https://www.pdpc.or.th/')),
+                    child: const Text('PDPA ไทย'),
+                  ),
+                  TextButton(
+                    onPressed: () => onOpenLink(
+                      Uri.parse(
+                        'https://commission.europa.eu/law/law-topic/data-protection/data-protection-eu_en',
+                      ),
+                    ),
+                    child: const Text('GDPR'),
+                  ),
+                  TextButton(
+                    onPressed: () => onOpenLink(
+                      Uri.parse('https://firebase.google.com/support/privacy'),
+                    ),
+                    child: const Text('Firebase privacy'),
+                  ),
+                  TextButton(
+                    onPressed: () => onOpenLink(
+                      Uri.parse(
+                        'https://github.com/marknatdev/Rot-Duam/issues',
+                      ),
+                    ),
+                    child: const Text('ติดต่อผู้ดูแล'),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Text(
+                  'เวอร์ชันประกาศ: ${settings.noticeVersion}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF5F6368),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PrivacySection extends StatelessWidget {
+  const _PrivacySection({required this.title, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: const Color(0xFFE0E3E7)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
+          child: Text(
+            title,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+        ...children,
+      ],
+    ),
+  );
+}
+
+class _PrivacyMessage extends StatelessWidget {
+  const _PrivacyMessage({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFFF4E5),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Text(text),
+  );
 }
 
 class _JourneyMap extends StatelessWidget {
@@ -562,6 +1220,7 @@ class _SearchCard extends StatelessWidget {
     required this.origin,
     required this.destination,
     required this.planning,
+    required this.compact,
     required this.onOriginTap,
     required this.onDestinationTap,
     required this.onSwap,
@@ -571,6 +1230,7 @@ class _SearchCard extends StatelessWidget {
   final GeoPlace origin;
   final GeoPlace destination;
   final bool planning;
+  final bool compact;
   final VoidCallback onOriginTap;
   final VoidCallback onDestinationTap;
   final VoidCallback onSwap;
@@ -590,50 +1250,51 @@ class _SearchCard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Row(
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Color(0xFFE8F0FE),
-                    shape: BoxShape.circle,
-                  ),
-                  child: SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: Icon(
-                      Icons.directions_rounded,
-                      color: Color(0xFF1A73E8),
-                      size: 22,
+            if (!compact)
+              const Row(
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Color(0xFFE8F0FE),
+                      shape: BoxShape.circle,
+                    ),
+                    child: SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: Icon(
+                        Icons.directions_rounded,
+                        color: Color(0xFF1A73E8),
+                        size: 22,
+                      ),
                     ),
                   ),
-                ),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'วางแผนเส้นทาง',
-                        style: TextStyle(
-                          color: Color(0xFF202124),
-                          fontSize: 19,
-                          fontWeight: FontWeight.w600,
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'วางแผนเส้นทาง',
+                          style: TextStyle(
+                            color: Color(0xFF202124),
+                            fontSize: 19,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      Text(
-                        'รถด่วน',
-                        style: TextStyle(
-                          color: Color(0xFF5F6368),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
+                        Text(
+                          'รถด่วน',
+                          style: TextStyle(
+                            color: Color(0xFF5F6368),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
+                ],
+              ),
+            if (!compact) const SizedBox(height: 12),
             Stack(
               alignment: Alignment.centerRight,
               children: [
@@ -837,7 +1498,8 @@ class _PlaceField extends StatelessWidget {
 
 class _JourneyCard extends StatelessWidget {
   const _JourneyCard({
-    required this.maxHeight,
+    required this.scrollController,
+    required this.minimized,
     required this.plans,
     required this.selectedIndex,
     required this.loadingBus,
@@ -846,7 +1508,8 @@ class _JourneyCard extends StatelessWidget {
     required this.onProviderTap,
   });
 
-  final double maxHeight;
+  final ScrollController scrollController;
+  final bool minimized;
   final List<JourneyPlan> plans;
   final int selectedIndex;
   final bool loadingBus;
@@ -862,8 +1525,7 @@ class _JourneyCard extends StatelessWidget {
     return Container(
       key: const Key('route-bottom-sheet'),
       width: double.infinity,
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      padding: const EdgeInsets.fromLTRB(16, 9, 16, 14),
+      height: double.infinity,
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -877,8 +1539,9 @@ class _JourneyCard extends StatelessWidget {
       ),
       child: plan == null
           ? const Center(child: Text('ยังไม่พบเส้นทางที่เหมาะสม'))
-          : Column(
-              mainAxisSize: MainAxisSize.min,
+          : ListView(
+              controller: scrollController,
+              padding: const EdgeInsets.fromLTRB(16, 9, 16, 14),
               children: [
                 Container(
                   width: 38,
@@ -889,147 +1552,175 @@ class _JourneyCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(99),
                   ),
                 ),
-                SizedBox(
-                  height: 34,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: plans.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 7),
-                    itemBuilder: (context, index) {
-                      final selected = index == selectedIndex;
-                      return ChoiceChip(
-                        selected: selected,
-                        onSelected: (_) => onSelected(index),
-                        label: Text(plans[index].title),
-                        labelStyle: TextStyle(
-                          color: selected
-                              ? const Color(0xFF1967D2)
-                              : const Color(0xFF3C4043),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        selectedColor: const Color(0xFFE8F0FE),
-                        backgroundColor: Colors.white,
-                        side: BorderSide(
-                          color: selected
-                              ? const Color(0xFFAECBFA)
-                              : const Color(0xFFDADCE0),
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        visualDensity: VisualDensity.compact,
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            selectedIndex == 0 ? 'เร็วที่สุด' : plan.title,
-                            style: const TextStyle(
-                              color: Color(0xFF188038),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Text(
-                            '${plan.totalMinutes} นาที',
-                            style: const TextStyle(
-                              color: Color(0xFF202124),
-                              fontSize: 29,
-                              fontWeight: FontWeight.w700,
-                              height: 1.02,
-                              letterSpacing: -0.6,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          plan.totalFare == 0
-                              ? 'ฟรี'
-                              : 'ประมาณ ฿${plan.totalFare}',
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          plan.transferCount == 0
-                              ? _distanceLabel(plan.totalDistanceMeters)
-                              : 'เปลี่ยน ${plan.transferCount} ครั้ง',
-                          style: const TextStyle(
-                            color: Color(0xFF6E6E73),
-                            fontSize: 10.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Flexible(
-                  child: ListView.separated(
-                    padding: EdgeInsets.zero,
-                    shrinkWrap: true,
-                    itemCount: plan.legs.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 7),
-                    itemBuilder: (_, index) => _JourneyLegRow(
-                      leg: plan.legs[index],
-                      onProviderTap: onProviderTap,
-                    ),
-                  ),
-                ),
-                if (plan.note != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    plan.note!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF6E6E73),
-                      fontSize: 9,
-                    ),
-                  ),
-                ],
-                if (loadingBus || error != null) ...[
-                  const SizedBox(height: 7),
+                if (minimized) ...[
                   Row(
                     children: [
-                      if (loadingBus)
-                        const SizedBox(
-                          width: 11,
-                          height: 11,
-                          child: CircularProgressIndicator(strokeWidth: 1.6),
-                        )
-                      else
-                        const Icon(
-                          Icons.info_outline_rounded,
-                          size: 12,
-                          color: Color(0xFF86868B),
-                        ),
-                      const SizedBox(width: 6),
+                      const Icon(
+                        Icons.keyboard_arrow_up_rounded,
+                        color: Color(0xFF1A73E8),
+                      ),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          loadingBus ? 'กำลังโหลดโครงข่ายรถเมล์…' : error!,
+                          '${plan.totalMinutes} นาที • ${plan.totalFare == 0 ? 'ฟรี' : 'ประมาณ ฿${plan.totalFare}'}',
                           style: const TextStyle(
-                            color: Color(0xFF86868B),
-                            fontSize: 9.5,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                     ],
                   ),
+                  const Text(
+                    'ปัดขึ้นเพื่อดูรายละเอียด',
+                    style: TextStyle(color: Color(0xFF5F6368), fontSize: 11),
+                  ),
+                ] else ...[
+                  SizedBox(
+                    height: 34,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: plans.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 7),
+                      itemBuilder: (context, index) {
+                        final selected = index == selectedIndex;
+                        return ChoiceChip(
+                          selected: selected,
+                          onSelected: (_) => onSelected(index),
+                          label: Text(plans[index].title),
+                          labelStyle: TextStyle(
+                            color: selected
+                                ? const Color(0xFF1967D2)
+                                : const Color(0xFF3C4043),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          selectedColor: const Color(0xFFE8F0FE),
+                          backgroundColor: Colors.white,
+                          side: BorderSide(
+                            color: selected
+                                ? const Color(0xFFAECBFA)
+                                : const Color(0xFFDADCE0),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              selectedIndex == 0 ? 'เร็วที่สุด' : plan.title,
+                              style: const TextStyle(
+                                color: Color(0xFF188038),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              '${plan.totalMinutes} นาที',
+                              style: const TextStyle(
+                                color: Color(0xFF202124),
+                                fontSize: 29,
+                                fontWeight: FontWeight.w700,
+                                height: 1.02,
+                                letterSpacing: -0.6,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            plan.totalFare == 0
+                                ? 'ฟรี'
+                                : 'ประมาณ ฿${plan.totalFare}',
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            plan.transferCount == 0
+                                ? _distanceLabel(plan.totalDistanceMeters)
+                                : 'เปลี่ยน ${plan.transferCount} ครั้ง',
+                            style: const TextStyle(
+                              color: Color(0xFF6E6E73),
+                              fontSize: 10.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (loadingBus || error != null) ...[
+                    Row(
+                      children: [
+                        if (loadingBus)
+                          const SizedBox(
+                            width: 11,
+                            height: 11,
+                            child: CircularProgressIndicator(strokeWidth: 1.6),
+                          )
+                        else
+                          const Icon(
+                            Icons.info_outline_rounded,
+                            size: 12,
+                            color: Color(0xFF86868B),
+                          ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            loadingBus ? 'กำลังโหลดโครงข่ายรถเมล์…' : error!,
+                            style: const TextStyle(
+                              color: Color(0xFF86868B),
+                              fontSize: 9.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                  ],
+                  Column(
+                    children: [
+                      for (
+                        var index = 0;
+                        index < plan.legs.length;
+                        index++
+                      ) ...[
+                        if (index > 0) const SizedBox(height: 7),
+                        _JourneyLegRow(
+                          leg: plan.legs[index],
+                          onProviderTap: onProviderTap,
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (plan.note != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      plan.note!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF6E6E73),
+                        fontSize: 9,
+                      ),
+                    ),
+                  ],
                 ],
               ],
             ),
