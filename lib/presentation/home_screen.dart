@@ -10,13 +10,15 @@ import '../domain/bus_planner.dart';
 import '../domain/journey.dart';
 import '../domain/models.dart';
 import '../domain/multimodal_planner.dart';
-import '../services/journey_request_coordinator.dart';
+import '../services/device_location_service.dart';
 import '../services/firebase_telemetry_client.dart';
+import '../services/journey_request_coordinator.dart';
 import '../services/nominatim_service.dart';
 import '../services/osrm_service.dart';
 import '../services/privacy_controller.dart';
-import '../services/ride_hailing_links.dart';
 import '../services/user_data_store.dart';
+
+typedef CurrentLocationLoader = Future<GeoPlace> Function();
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -27,9 +29,8 @@ class HomeScreen extends StatefulWidget {
     this.externalServicesAccepted = false,
     this.initialOrigin,
     this.initialDestination,
-    this.providerLauncher,
-    this.clipboardWriter,
     this.privacyController,
+    this.currentLocationLoader,
   });
 
   final NominatimService? geocoder;
@@ -38,9 +39,8 @@ class HomeScreen extends StatefulWidget {
   final bool externalServicesAccepted;
   final GeoPlace? initialOrigin;
   final GeoPlace? initialDestination;
-  final Future<bool> Function(Uri uri)? providerLauncher;
-  final Future<void> Function(String text)? clipboardWriter;
   final PrivacyController? privacyController;
+  final CurrentLocationLoader? currentLocationLoader;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -56,9 +56,11 @@ class _HomeScreenState extends State<HomeScreen> {
   late MultimodalPlanner _planner;
   late final PrivacyController _privacyController;
   late final Future<void> _privacyReady;
+  late final CurrentLocationLoader _currentLocationLoader;
 
   late GeoPlace _origin;
   late GeoPlace _destination;
+  late bool _destinationSelected;
   List<JourneyPlan> _plans = const [];
   int _selectedIndex = 0;
   bool _loadingBus = true;
@@ -71,6 +73,17 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _busError;
   bool _privacyLoading = true;
   String? _privacyError;
+  bool _locatingOrigin = false;
+  String? _locationError;
+  int _locationRequestId = 0;
+
+  static const _fallbackOrigin = GeoPlace(
+    id: 'victory-monument-fallback',
+    name: 'อนุสาวรีย์ชัยสมรภูมิ',
+    subtitle: 'จุดเริ่มต้นสำรอง • ราชเทวี กรุงเทพมหานคร',
+    latitude: 13.7649,
+    longitude: 100.5383,
+  );
 
   JourneyPlan? get _selectedPlan => _plans.isEmpty
       ? null
@@ -84,15 +97,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _origin =
-        widget.initialOrigin ??
-        const GeoPlace(
-          id: 'victory-monument',
-          name: 'อนุสาวรีย์ชัยสมรภูมิ',
-          subtitle: 'ราชเทวี กรุงเทพมหานคร',
-          latitude: 13.7649,
-          longitude: 100.5383,
-        );
+    _origin = widget.initialOrigin ?? _fallbackOrigin;
+    _locatingOrigin = widget.initialOrigin == null;
     _destination =
         widget.initialDestination ??
         const GeoPlace(
@@ -102,6 +108,7 @@ class _HomeScreenState extends State<HomeScreen> {
           latitude: 13.7463,
           longitude: 100.5347,
         );
+    _destinationSelected = widget.initialDestination != null;
     _externalServicesAccepted = widget.externalServicesAccepted;
     _geocoder = widget.geocoder ?? NominatimService();
     _roadRouter = widget.roadRouter ?? OsrmService();
@@ -113,14 +120,18 @@ class _HomeScreenState extends State<HomeScreen> {
           store: SharedPreferencesUserDataStore(),
           telemetry: FirebaseTelemetryClient(),
         );
-    _plans = _planner.plan(_origin, _destination);
+    _currentLocationLoader =
+        widget.currentLocationLoader ??
+        const DeviceLocationService().currentPlace;
+    if (!_locatingOrigin && _destinationSelected) {
+      _plans = _planner.plan(_origin, _destination);
+    }
     _privacyReady = _loadPrivacy();
     _loadBusNetwork();
-    if (!_externalServicesAccepted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _confirmExternalServices();
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!_externalServicesAccepted) await _confirmExternalServices();
+      if (mounted && _locatingOrigin) await _loadCurrentOrigin();
+    });
   }
 
   @override
@@ -132,6 +143,65 @@ class _HomeScreenState extends State<HomeScreen> {
         viewport.height < 500 ||
         (viewport.height < 700 && viewport.width < 500);
     _sheetViewportInitialized = true;
+  }
+
+  Future<void> _loadCurrentOrigin() async {
+    final requestId = ++_locationRequestId;
+    setState(() {
+      _clearRoute();
+      _locatingOrigin = true;
+      _locationError = null;
+    });
+    try {
+      final place = await _currentLocationLoader();
+      if (!mounted || requestId != _locationRequestId) return;
+      setState(() {
+        _origin = place;
+        _locatingOrigin = false;
+        _locationError = null;
+        if (_destinationSelected) _replanLocal();
+      });
+      if (!_destinationSelected) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _centerOrigin());
+      }
+    } catch (error) {
+      if (!mounted || requestId != _locationRequestId) return;
+      setState(() {
+        _origin = _fallbackOrigin;
+        _locatingOrigin = false;
+        _locationError = _locationFailureMessage(error);
+        if (_destinationSelected) _replanLocal();
+      });
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(_locationError!),
+            action: SnackBarAction(
+              label: 'ลองอีกครั้ง',
+              onPressed: _loadCurrentOrigin,
+            ),
+          ),
+        );
+    }
+  }
+
+  String _locationFailureMessage(Object error) {
+    final failure = error is DeviceLocationException
+        ? error.failure
+        : DeviceLocationFailure.unavailable;
+    return switch (failure) {
+      DeviceLocationFailure.serviceDisabled =>
+        'บริการตำแหน่งปิดอยู่ จึงใช้จุดเริ่มต้นสำรอง • เปิดบริการตำแหน่งแล้วแตะลองอีกครั้ง',
+      DeviceLocationFailure.permissionDenied =>
+        'ไม่ได้รับสิทธิ์ตำแหน่ง จึงใช้จุดเริ่มต้นสำรอง • แตะลองอีกครั้งเพื่ออนุญาต',
+      DeviceLocationFailure.permissionDeniedForever =>
+        'สิทธิ์ตำแหน่งถูกปิดในการตั้งค่าระบบ จึงใช้จุดเริ่มต้นสำรอง • เปิดสิทธิ์แล้วแตะลองอีกครั้ง',
+      DeviceLocationFailure.timedOut =>
+        'ค้นหาตำแหน่งไม่ทันเวลา จึงใช้จุดเริ่มต้นสำรอง • แตะเพื่อลองอีกครั้ง',
+      DeviceLocationFailure.unavailable =>
+        'ใช้งานตำแหน่งปัจจุบันไม่ได้ จึงใช้จุดเริ่มต้นสำรอง • แตะเพื่อลองอีกครั้ง',
+    };
   }
 
   Future<void> _loadPrivacy() async {
@@ -294,8 +364,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openStoredRoute(StoredRoute route) {
     setState(() {
-      _origin = route.origin;
       _destination = route.destination;
+      _destinationSelected = true;
       _tabIndex = 0;
       _replanLocal();
     });
@@ -317,9 +387,9 @@ class _HomeScreenState extends State<HomeScreen> {
         _railNetwork,
         busPlanner: BusPlanner(network),
       );
-      final plans = _planWithRoad(
-        _requestCoordinator.roadFor(_origin, _destination),
-      );
+      final plans = _locatingOrigin || !_destinationSelected
+          ? _plans
+          : _planWithRoad(_requestCoordinator.roadFor(_origin, _destination));
       setState(() {
         _plans = plans;
         _selectedIndex = 0;
@@ -330,12 +400,14 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       setState(() {
         _loadingBus = false;
-        _busError = 'โหลดข้อมูลรถเมล์ไม่สำเร็จ — ยังใช้รถไฟ เดิน และ Taxi ได้';
+        _busError =
+            'โหลดข้อมูลรถเมล์ไม่สำเร็จ — ยังใช้รถไฟ เดิน และแท็กซี่มิเตอร์ได้';
       });
     }
   }
 
-  Future<void> _choosePlace({required bool origin}) async {
+  Future<void> _chooseDestination() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     if (!await _ensureExternalServicesAccepted()) return;
     if (!mounted) return;
     final place = await showModalBottomSheet<GeoPlace>(
@@ -347,47 +419,51 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if (place == null || !mounted) return;
     setState(() {
-      if (origin) {
-        _origin = place;
-      } else {
-        _destination = place;
-      }
+      _destination = place;
+      _destinationSelected = true;
       _replanLocal();
     });
   }
 
-  Future<void> _pinPoint(LatLng point) async {
-    final choice = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _PinChoiceSheet(point: point),
-    );
-    if (choice == null || !mounted) return;
+  void _pinDestination(LatLng point) {
+    final previousDestination = _destination;
+    final hadPreviousDestination = _destinationSelected;
     final place = GeoPlace(
       id: 'pin-${point.latitude}-${point.longitude}',
-      name: 'จุดบนแผนที่',
+      name: 'จุดหมายที่ปัก',
       subtitle:
           '${point.latitude.toStringAsFixed(5)}, ${point.longitude.toStringAsFixed(5)}',
       latitude: point.latitude,
       longitude: point.longitude,
     );
     setState(() {
-      if (choice) {
-        _origin = place;
-      } else {
-        _destination = place;
-      }
+      _destination = place;
+      _destinationSelected = true;
       _replanLocal();
     });
-  }
-
-  void _swap() {
-    setState(() {
-      final oldOrigin = _origin;
-      _origin = _destination;
-      _destination = oldOrigin;
-      _replanLocal();
-    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('ปักปลายทางใหม่แล้ว'),
+          duration: const Duration(seconds: 3),
+          action: SnackBarAction(
+            label: 'ย้อนกลับ',
+            onPressed: () {
+              if (!mounted) return;
+              setState(() {
+                _destination = previousDestination;
+                _destinationSelected = hadPreviousDestination;
+                if (_destinationSelected) {
+                  _replanLocal();
+                } else {
+                  _clearRoute();
+                }
+              });
+            },
+          ),
+        ),
+      );
   }
 
   void _replanLocal() {
@@ -399,7 +475,25 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _fitSelectedPlan());
   }
 
+  void _clearRoute() {
+    _requestCoordinator.invalidate();
+    _plans = const [];
+    _selectedIndex = 0;
+    _planning = false;
+    _error = null;
+  }
+
+  void _clearDestinationSelection() {
+    setState(() {
+      _destinationSelected = false;
+      _sheetMinimized = false;
+      _clearRoute();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _centerOrigin());
+  }
+
   Future<void> _calculateRoute() async {
+    if (!_destinationSelected) return;
     if (!await _ensureExternalServicesAccepted()) return;
     final request = _requestCoordinator.begin(_origin, _destination);
     setState(() {
@@ -463,7 +557,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context) => AlertDialog(
         title: const Text('ข้อมูลและบริการแผนที่ภายนอก'),
         content: const Text(
-          'เมื่อยอมรับ แผนที่จะดาวน์โหลดภาพบริเวณที่เปิดดูจาก OpenStreetMap ซึ่งเปิดเผย IP และพื้นที่แผนที่แก่ผู้ให้บริการ คำค้นหาจะถูกส่งไป Nominatim เมื่อกดค้นหา และพิกัดต้นทาง–ปลายทางอย่างแม่นยำจะถูกส่งไป OSRM เมื่อกดค้นหาเส้นทาง ผู้ให้บริการอาจบันทึก IP และคำขอ กรุณาอย่าใส่ข้อมูลลับหรือที่อยู่ที่ไม่ต้องการส่งออกจากเครื่อง\n\nปุ่ม Grab, Bolt และ LINE MAN จะคัดลอกพิกัดเฉพาะช่วง Taxi ไปยังคลิปบอร์ดและเปิดหน้าทางการของผู้ให้บริการ',
+          'เมื่อยอมรับ แผนที่จะดาวน์โหลดภาพบริเวณที่เปิดดูจาก OpenStreetMap ซึ่งเปิดเผย IP และพื้นที่แผนที่แก่ผู้ให้บริการ คำค้นหาจะถูกส่งไป Nominatim เมื่อกดค้นหา และพิกัดต้นทาง–ปลายทางอย่างแม่นยำจะถูกส่งไป OSRM เมื่อกดค้นหาเส้นทาง ผู้ให้บริการอาจบันทึก IP และคำขอ กรุณาอย่าใส่ข้อมูลลับหรือที่อยู่ที่ไม่ต้องการส่งออกจากเครื่อง',
         ),
         actions: [
           TextButton(
@@ -517,38 +611,9 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Future<void> _openProvider(RideProvider provider, JourneyLeg taxiLeg) async {
-    var copied = false;
-    try {
-      final tripText = RideHailingLinks.tripText(taxiLeg.from, taxiLeg.to);
-      if (widget.clipboardWriter != null) {
-        await widget.clipboardWriter!(tripText);
-      } else {
-        await Clipboard.setData(ClipboardData(text: tripText));
-      }
-      copied = true;
-    } catch (_) {
-      copied = false;
-    }
-    var launched = false;
-    try {
-      launched = widget.providerLauncher != null
-          ? await widget.providerLauncher!(provider.url)
-          : await launchUrl(provider.url, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      launched = false;
-    }
+  void _centerOrigin() {
     if (!mounted) return;
-
-    final message = switch ((copied, launched)) {
-      (true, true) => 'คัดลอกช่วงรถแล้ว กำลังเปิด ${provider.name}',
-      (true, false) => 'เปิด ${provider.name} ไม่สำเร็จ แต่คัดลอกช่วงรถแล้ว',
-      (false, true) => 'กำลังเปิด ${provider.name} — กรุณากรอกจุดรับ–ส่ง',
-      (false, false) => 'เปิด ${provider.name} ไม่สำเร็จ กรุณาลองอีกครั้ง',
-    };
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    _mapController.move(LatLng(_origin.latitude, _origin.longitude), 15);
   }
 
   @override
@@ -569,7 +634,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final routeSheetHeight = (viewportHeight * 0.40)
         .clamp(240.0, 336.0)
         .toDouble();
-    final reservedSheetHeight = compactViewport ? 84.0 : routeSheetHeight;
+    final reservedSheetHeight = _destinationSelected
+        ? (compactViewport ? 84.0 : routeSheetHeight)
+        : 0.0;
     final estimatedBodyHeight = (viewportHeight - 80).clamp(
       1.0,
       double.infinity,
@@ -586,8 +653,9 @@ class _HomeScreenState extends State<HomeScreen> {
           railNetwork: _railNetwork,
           plan: _selectedPlan,
           origin: _origin,
-          destination: _destination,
-          onLongPress: _pinPoint,
+          destination: _destinationSelected ? _destination : null,
+          onTap: _pinDestination,
+          onLongPress: _pinDestination,
         ),
         if (_externalServicesAccepted)
           Positioned(
@@ -607,8 +675,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 shadowColor: const Color(0x40000000),
                 shape: const CircleBorder(),
                 child: IconButton(
-                  tooltip: 'จัดกึ่งกลางเส้นทาง',
-                  onPressed: _fitSelectedPlan,
+                  tooltip: _destinationSelected
+                      ? 'จัดกึ่งกลางเส้นทาง'
+                      : 'กลับไปตำแหน่งปัจจุบัน',
+                  onPressed: _destinationSelected
+                      ? _fitSelectedPlan
+                      : _centerOrigin,
                   icon: const Icon(Icons.my_location_rounded),
                   color: const Color(0xFF3C4043),
                 ),
@@ -623,56 +695,65 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 600),
-                child: _SearchCard(
-                  origin: _origin,
-                  destination: _destination,
-                  planning: _planning,
-                  compact: compactViewport,
-                  onOriginTap: () => _choosePlace(origin: true),
-                  onDestinationTap: () => _choosePlace(origin: false),
-                  onSwap: _swap,
-                  onSearch: _calculateRoute,
-                ),
+                child: _destinationSelected
+                    ? _SearchCard(
+                        origin: _origin,
+                        destination: _destination,
+                        planning: _planning,
+                        compact: compactViewport,
+                        locatingOrigin: _locatingOrigin,
+                        locationError: _locationError,
+                        onOriginTap: _loadCurrentOrigin,
+                        onDestinationTap: _chooseDestination,
+                        onClearDestination: _clearDestinationSelection,
+                        onSearch: _calculateRoute,
+                      )
+                    : _DestinationSearchBar(
+                        locatingOrigin: _locatingOrigin,
+                        locationError: _locationError,
+                        onTap: _chooseDestination,
+                        onLocationRetry: _loadCurrentOrigin,
+                      ),
               ),
             ),
           ),
         ),
-        NotificationListener<DraggableScrollableNotification>(
-          onNotification: (notification) {
-            final minimized = notification.extent <= 0.20;
-            if (minimized != _sheetMinimized) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && minimized != _sheetMinimized) {
-                  setState(() => _sheetMinimized = minimized);
-                }
-              });
-            }
-            return false;
-          },
-          child: DraggableScrollableSheet(
-            initialChildSize: initialSheetSize,
-            minChildSize: 0.12,
-            maxChildSize: 0.72,
-            snap: true,
-            snapSizes: [0.12, initialSheetSize, 0.72],
-            builder: (context, scrollController) => Align(
-              alignment: Alignment.bottomCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 600),
-                child: _JourneyCard(
-                  scrollController: scrollController,
-                  minimized: _sheetMinimized,
-                  plans: _plans,
-                  selectedIndex: _selectedIndex,
-                  loadingBus: _loadingBus,
-                  error: _visibleError,
-                  onSelected: _selectPlan,
-                  onProviderTap: _openProvider,
+        if (_destinationSelected)
+          NotificationListener<DraggableScrollableNotification>(
+            onNotification: (notification) {
+              final minimized = notification.extent <= 0.20;
+              if (minimized != _sheetMinimized) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && minimized != _sheetMinimized) {
+                    setState(() => _sheetMinimized = minimized);
+                  }
+                });
+              }
+              return false;
+            },
+            child: DraggableScrollableSheet(
+              initialChildSize: initialSheetSize,
+              minChildSize: 0.12,
+              maxChildSize: 0.72,
+              snap: true,
+              snapSizes: [0.12, initialSheetSize, 0.72],
+              builder: (context, scrollController) => Align(
+                alignment: Alignment.bottomCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 600),
+                  child: _JourneyCard(
+                    scrollController: scrollController,
+                    minimized: _sheetMinimized,
+                    plans: _plans,
+                    selectedIndex: _selectedIndex,
+                    loadingBus: _loadingBus,
+                    error: _visibleError,
+                    onSelected: _selectPlan,
+                  ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
     return Scaffold(
@@ -719,9 +800,9 @@ class _HomeScreenState extends State<HomeScreen> {
         onDestinationSelected: (index) => setState(() => _tabIndex = index),
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.directions_outlined),
-            selectedIcon: Icon(Icons.directions_rounded),
-            label: 'เส้นทาง',
+            icon: Icon(Icons.search_rounded),
+            selectedIcon: Icon(Icons.location_searching_rounded),
+            label: 'ค้นหา',
           ),
           NavigationDestination(
             icon: Icon(Icons.bookmark_outline_rounded),
@@ -1100,6 +1181,7 @@ class _JourneyMap extends StatelessWidget {
     required this.plan,
     required this.origin,
     required this.destination,
+    required this.onTap,
     required this.onLongPress,
   });
 
@@ -1108,7 +1190,8 @@ class _JourneyMap extends StatelessWidget {
   final TransitNetwork railNetwork;
   final JourneyPlan? plan;
   final GeoPlace origin;
-  final GeoPlace destination;
+  final GeoPlace? destination;
+  final ValueChanged<LatLng> onTap;
   final ValueChanged<LatLng> onLongPress;
 
   @override
@@ -1120,6 +1203,7 @@ class _JourneyMap extends StatelessWidget {
         initialZoom: 12,
         minZoom: 9,
         maxZoom: 18,
+        onTap: (_, point) => onTap(point),
         onLongPress: (_, point) => onLongPress(point),
         interactionOptions: const InteractionOptions(
           flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
@@ -1140,7 +1224,7 @@ class _JourneyMap extends StatelessWidget {
         MarkerLayer(
           markers: [
             _placeMarker(origin, true),
-            _placeMarker(destination, false),
+            if (destination != null) _placeMarker(destination!, false),
           ],
         ),
       ],
@@ -1215,15 +1299,70 @@ class _JourneyMap extends StatelessWidget {
   );
 }
 
+class _DestinationSearchBar extends StatelessWidget {
+  const _DestinationSearchBar({
+    required this.locatingOrigin,
+    required this.locationError,
+    required this.onTap,
+    required this.onLocationRetry,
+  });
+
+  final bool locatingOrigin;
+  final String? locationError;
+  final VoidCallback onTap;
+  final VoidCallback onLocationRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final locationStatus = locatingOrigin
+        ? const SizedBox(
+            key: Key('current-location-progress'),
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : locationError == null
+        ? const Tooltip(
+            message: 'ใช้ตำแหน่งปัจจุบันเป็นต้นทาง',
+            child: Icon(
+              Icons.my_location_rounded,
+              color: Color(0xFF1A73E8),
+              size: 20,
+            ),
+          )
+        : IconButton(
+            key: const Key('current-location-retry'),
+            tooltip: '$locationError • แตะเพื่อลองใช้ตำแหน่งอีกครั้ง',
+            onPressed: onLocationRetry,
+            icon: const Icon(Icons.location_off_outlined),
+            color: const Color(0xFFB06000),
+          );
+    return SearchBar(
+      key: const Key('destination-search-bar'),
+      onTap: onTap,
+      hintText: 'ค้นหาปลายทาง',
+      leading: const Icon(Icons.search_rounded, color: Color(0xFF1A73E8)),
+      trailing: [locationStatus],
+      elevation: const WidgetStatePropertyAll(3),
+      backgroundColor: const WidgetStatePropertyAll(Colors.white),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 16),
+      ),
+    );
+  }
+}
+
 class _SearchCard extends StatelessWidget {
   const _SearchCard({
     required this.origin,
     required this.destination,
     required this.planning,
     required this.compact,
+    required this.locatingOrigin,
+    required this.locationError,
     required this.onOriginTap,
     required this.onDestinationTap,
-    required this.onSwap,
+    required this.onClearDestination,
     required this.onSearch,
   });
 
@@ -1231,9 +1370,11 @@ class _SearchCard extends StatelessWidget {
   final GeoPlace destination;
   final bool planning;
   final bool compact;
+  final bool locatingOrigin;
+  final String? locationError;
   final VoidCallback onOriginTap;
   final VoidCallback onDestinationTap;
-  final VoidCallback onSwap;
+  final VoidCallback onClearDestination;
   final VoidCallback onSearch;
 
   @override
@@ -1246,7 +1387,9 @@ class _SearchCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
+        padding: compact
+            ? const EdgeInsets.fromLTRB(14, 6, 14, 6)
+            : const EdgeInsets.fromLTRB(14, 12, 14, 13),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1262,7 +1405,7 @@ class _SearchCard extends StatelessWidget {
                       width: 40,
                       height: 40,
                       child: Icon(
-                        Icons.directions_rounded,
+                        Icons.search_rounded,
                         color: Color(0xFF1A73E8),
                         size: 22,
                       ),
@@ -1274,7 +1417,7 @@ class _SearchCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'วางแผนเส้นทาง',
+                          'ค้นหาปลายทาง',
                           style: TextStyle(
                             color: Color(0xFF202124),
                             fontSize: 19,
@@ -1282,7 +1425,7 @@ class _SearchCard extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          'รถด่วน',
+                          'เริ่มจากตำแหน่งปัจจุบันของคุณ',
                           style: TextStyle(
                             color: Color(0xFF5F6368),
                             fontSize: 11,
@@ -1295,36 +1438,72 @@ class _SearchCard extends StatelessWidget {
                 ],
               ),
             if (!compact) const SizedBox(height: 12),
-            Stack(
-              alignment: Alignment.centerRight,
+            Column(
               children: [
-                Column(
-                  children: [
-                    _PlaceField(
-                      label: 'จาก',
-                      place: origin,
-                      color: const Color(0xFF1A73E8),
-                      onTap: onOriginTap,
-                    ),
-                    const SizedBox(height: 7),
-                    _PlaceField(
-                      label: 'ไป',
-                      place: destination,
-                      color: const Color(0xFFEA4335),
-                      onTap: onDestinationTap,
-                    ),
-                  ],
+                _PlaceField(
+                  label: 'จาก',
+                  place: origin,
+                  color: const Color(0xFF1A73E8),
+                  onTap: onOriginTap,
+                  trailing: locatingOrigin
+                      ? const SizedBox(
+                          key: Key('current-location-progress'),
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(
+                          Icons.refresh_rounded,
+                          size: 19,
+                          color: Color(0xFF5F6368),
+                        ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Material(
-                    color: Colors.white,
-                    elevation: 1,
-                    shape: const CircleBorder(),
-                    child: IconButton(
-                      tooltip: 'สลับต้นทางและปลายทาง',
-                      onPressed: onSwap,
-                      icon: const Icon(Icons.swap_vert_rounded),
+                if (locationError != null && !compact)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 5, 8, 0),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.location_off_outlined,
+                          size: 14,
+                          color: Color(0xFFB06000),
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            locationError!,
+                            key: const Key('current-location-error'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFF8A4B00),
+                              fontSize: 10.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 7),
+                _PlaceField(
+                  label: 'ไป',
+                  place: destination,
+                  color: const Color(0xFFEA4335),
+                  onTap: onDestinationTap,
+                  trailing: IconButton(
+                    key: const Key('destination-clear'),
+                    tooltip: 'ล้างปลายทาง',
+                    onPressed: onClearDestination,
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(32, 24),
+                      maximumSize: const Size(32, 24),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 19,
+                      color: Color(0xFF5F6368),
                     ),
                   ),
                 ),
@@ -1339,8 +1518,8 @@ class _SearchCard extends StatelessWidget {
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
-                    onPressed: planning ? null : onSearch,
-                    icon: planning
+                    onPressed: planning || locatingOrigin ? null : onSearch,
+                    icon: planning || locatingOrigin
                         ? const SizedBox(
                             width: 17,
                             height: 17,
@@ -1350,7 +1529,13 @@ class _SearchCard extends StatelessWidget {
                             ),
                           )
                         : const Icon(Icons.alt_route_rounded, size: 19),
-                    label: Text(planning ? 'กำลังคำนวณ…' : 'ค้นหาเส้นทาง'),
+                    label: Text(
+                      locatingOrigin
+                          ? 'กำลังหาตำแหน่ง…'
+                          : planning
+                          ? 'กำลังคำนวณ…'
+                          : 'ค้นหาเส้นทาง',
+                    ),
                   ),
                 ),
                 const SizedBox(width: 9),
@@ -1403,7 +1588,7 @@ class _SearchCard extends StatelessWidget {
                 SizedBox(width: 5),
                 Expanded(
                   child: Text(
-                    'แตะแผนที่ค้างไว้เพื่อเลือกต้นทางหรือปลายทาง',
+                    'แตะแผนที่เพื่อปักปลายทาง • แตะค้างเพื่อปักอย่างแม่นยำ',
                     style: TextStyle(color: Color(0xFF86868B), fontSize: 10.5),
                   ),
                 ),
@@ -1422,12 +1607,14 @@ class _PlaceField extends StatelessWidget {
     required this.place,
     required this.color,
     required this.onTap,
+    this.trailing,
   });
 
   final String label;
   final GeoPlace place;
   final Color color;
   final VoidCallback onTap;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -1438,7 +1625,7 @@ class _PlaceField extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(13, 9, 56, 9),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
           child: Row(
             children: [
               Container(
@@ -1488,6 +1675,7 @@ class _PlaceField extends StatelessWidget {
                   ],
                 ),
               ),
+              if (trailing != null) ...[const SizedBox(width: 8), trailing!],
             ],
           ),
         ),
@@ -1505,7 +1693,6 @@ class _JourneyCard extends StatelessWidget {
     required this.loadingBus,
     required this.error,
     required this.onSelected,
-    required this.onProviderTap,
   });
 
   final ScrollController scrollController;
@@ -1515,7 +1702,6 @@ class _JourneyCard extends StatelessWidget {
   final bool loadingBus;
   final String? error;
   final ValueChanged<int> onSelected;
-  final void Function(RideProvider provider, JourneyLeg taxiLeg) onProviderTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1702,10 +1888,7 @@ class _JourneyCard extends StatelessWidget {
                         index++
                       ) ...[
                         if (index > 0) const SizedBox(height: 7),
-                        _JourneyLegRow(
-                          leg: plan.legs[index],
-                          onProviderTap: onProviderTap,
-                        ),
+                        _JourneyLegRow(leg: plan.legs[index]),
                       ],
                     ],
                   ),
@@ -1733,10 +1916,9 @@ class _JourneyCard extends StatelessWidget {
 }
 
 class _JourneyLegRow extends StatelessWidget {
-  const _JourneyLegRow({required this.leg, required this.onProviderTap});
+  const _JourneyLegRow({required this.leg});
 
   final JourneyLeg leg;
-  final void Function(RideProvider provider, JourneyLeg taxiLeg) onProviderTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1798,32 +1980,70 @@ class _JourneyLegRow extends StatelessWidget {
           ],
         ),
         if (leg.mode == JourneyMode.taxi) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.only(left: 43),
-            child: Row(
-              children: [
-                ...RideHailingLinks.providers.map(
-                  (provider) => Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 5),
-                      child: _ProviderButton(
-                        provider: provider,
-                        onTap: () => onProviderTap(provider, leg),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 240),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: Container(
+                key: ValueKey(
+                  '${leg.fare}-${leg.distanceMeters.round()}-${leg.minutes}',
+                ),
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE8F0FE),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFAECBFA)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.payments_outlined,
+                      size: 18,
+                      color: Color(0xFF1967D2),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'ค่าแท็กซี่ช่วงนี้ประมาณ ฿${leg.fare}',
+                            style: const TextStyle(
+                              color: Color(0xFF174EA6),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            '${_distanceLabel(leg.distanceMeters)} • ${leg.minutes} นาที',
+                            style: const TextStyle(
+                              color: Color(0xFF3C4043),
+                              fontSize: 10,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
           const Padding(
-            padding: EdgeInsets.only(left: 43, top: 4),
+            padding: EdgeInsets.only(left: 43, top: 5),
             child: Text(
-              'Taxi ฿35 รถเล็ก / ฿40 รถใหญ่โดยประมาณ • ไม่รวมรถติด ทางด่วน สนามบิน และ surge',
+              'ราคามิเตอร์โดยประมาณ • ไม่รวมเวลารถติด ทางด่วน สนามบิน และค่าบริการเพิ่ม',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Color(0xFF86868B), fontSize: 8.5),
+              style: TextStyle(color: Color(0xFF6E6E73), fontSize: 9),
             ),
           ),
         ],
@@ -1837,8 +2057,7 @@ class _JourneyLegRow extends StatelessWidget {
     JourneyMode.bts => 'BTS · ${leg.serviceName}',
     JourneyMode.mrt => 'MRT · ${leg.serviceName}',
     JourneyMode.srt => 'SRT · ${leg.serviceName}',
-    JourneyMode.taxi => 'Taxi / เรียกรถ',
-    JourneyMode.rideHailing => 'เรียกรถผ่านแอป',
+    JourneyMode.taxi || JourneyMode.rideHailing => 'แท็กซี่มิเตอร์',
   };
 
   static IconData _modeIcon(JourneyMode mode) => switch (mode) {
@@ -1849,33 +2068,10 @@ class _JourneyLegRow extends StatelessWidget {
     JourneyMode.srt => Icons.train_rounded,
     JourneyMode.taxi || JourneyMode.rideHailing => Icons.local_taxi_rounded,
   };
-}
 
-class _ProviderButton extends StatelessWidget {
-  const _ProviderButton({required this.provider, required this.onTap});
-
-  final RideProvider provider;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 30,
-      child: FilledButton(
-        onPressed: onTap,
-        style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 5),
-          backgroundColor: Color(provider.colorValue),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-        ),
-        child: Text(
-          provider.name,
-          maxLines: 1,
-          style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700),
-        ),
-      ),
-    );
-  }
+  static String _distanceLabel(double meters) => meters < 1000
+      ? '${meters.round()} ม.'
+      : '${(meters / 1000).toStringAsFixed(1)} กม.';
 }
 
 class _PlaceSearchSheet extends StatefulWidget {
@@ -2086,69 +2282,6 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _PinChoiceSheet extends StatelessWidget {
-  const _PinChoiceSheet({required this.point});
-
-  final LatLng point;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 38,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFD2D2D7),
-                borderRadius: BorderRadius.circular(99),
-              ),
-            ),
-            const Text(
-              'ใช้จุดนี้เป็น…',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${point.latitude.toStringAsFixed(5)}, ${point.longitude.toStringAsFixed(5)}',
-              style: const TextStyle(color: Color(0xFF86868B)),
-            ),
-            const SizedBox(height: 15),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: () => Navigator.pop(context, true),
-                    icon: const Icon(Icons.my_location_rounded),
-                    label: const Text('ต้นทาง'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () => Navigator.pop(context, false),
-                    icon: const Icon(Icons.flag_rounded),
-                    label: const Text('ปลายทาง'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
       ),
     );
   }

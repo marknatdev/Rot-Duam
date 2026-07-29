@@ -188,7 +188,7 @@ class MultimodalPlanner {
       minutes: minutes,
       distanceMeters: roadDistance,
       fare: fare,
-      instruction: 'แท็กซี่มิเตอร์ หรือเปิดแอปเรียกรถ',
+      instruction: 'แท็กซี่มิเตอร์',
       colorValue: 0xFFAF52DE,
       points:
           roadPoints ??
@@ -199,14 +199,14 @@ class MultimodalPlanner {
     );
     return JourneyPlan(
       kind: JourneyKind.taxi,
-      title: 'Taxi / เรียกรถ',
+      title: 'แท็กซี่มิเตอร์',
       origin: origin,
       destination: destination,
       legs: [leg],
       totalMinutes: minutes,
       totalFare: fare,
       note:
-          'ค่า Taxi เป็นค่าประมาณรถเล็ก ฿35 แรก; รถใหญ่อาจเริ่ม ฿40 และไม่รวมค่ารอรถติด ทางด่วน สนามบิน หรือ surge — โปรดตรวจราคาในแอปผู้ให้บริการ',
+          'ราคามิเตอร์โดยประมาณจากระยะทาง • ไม่รวมเวลารถติด ทางด่วน สนามบิน และค่าบริการเพิ่ม',
     );
   }
 

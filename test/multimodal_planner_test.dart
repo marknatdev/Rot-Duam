@@ -74,6 +74,9 @@ void main() {
       BangkokTaxiFare.estimate(distanceKm: 4.2),
       reason: 'OSRM cannot identify periods at or below 6 km/h',
     );
+    expect(taxi.legs.single.instruction, 'แท็กซี่มิเตอร์');
+    expect(taxi.title, 'แท็กซี่มิเตอร์');
+    expect(taxi.note, contains('ราคามิเตอร์โดยประมาณ'));
   });
 
   test('uses taxi for a long first mile before boarding rail', () {
